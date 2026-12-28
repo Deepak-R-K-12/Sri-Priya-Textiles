@@ -1,0 +1,26 @@
+@'
+# Java / Maven
+backend/target/
+*.class
+*.log
+.idea/
+.vscode/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.*
+.env
+.env.*
+
+# Backend secrets and environment files
+backend/.env
+backend/.env.*
+backend/application-local.properties
+backend/src/main/resources/application-local.properties
+
+# OS
+.DS_Store
+Thumbs.db
+'@ | Set-Content .gitignore

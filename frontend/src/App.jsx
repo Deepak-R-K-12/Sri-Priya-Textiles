@@ -1,0 +1,696 @@
+import { useEffect, useMemo, useState } from 'react'
+import { getProducts, placeOrder } from './api'
+import Admin from './Admin'
+
+const categories = [
+  'All Products',
+  'Shirts and Dress Materials',
+  'Sarees',
+  'Lungis and Dhotis',
+  'Bedsheets and Towels',
+  'School Uniforms',
+  'Nighties',
+]
+
+function wholesalePrice(product) {
+  return Number(product.wholesalePrice ?? product.price ?? 0)
+}
+
+function money(value) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(value || 0)
+}
+
+function ProductArtwork({ tone, imageUrl, name }) {
+  return (
+    <div className={`product-art ${tone}`}>
+      {imageUrl ? (
+        <img
+          className="product-photo"
+          src={imageUrl}
+          alt={name || 'Textile product'}
+          loading="lazy"
+          onError={(event) => {
+            event.currentTarget.style.display = 'none'
+          }}
+        />
+      ) : (
+        <>
+          <div className="fabric-fold fold-a" />
+          <div className="fabric-fold fold-b" />
+          <div className="fabric-stamp">SP</div>
+          <span className="photo-note">
+            PRODUCT PHOTO<br />COMING SOON
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
+
+function toneFor(category) {
+  const tones = {
+    'Shirts and Dress Materials': 'sage',
+    Sarees: 'rose',
+    'Lungis and Dhotis': 'blue',
+    'Bedsheets and Towels': 'lavender',
+    'School Uniforms': 'uniform',
+    Nighties: 'rose',
+  }
+
+  return tones[category] || 'sand'
+}
+
+function App() {
+  if (window.location.pathname === '/admin') {
+    return <Admin />
+  }
+
+  const [category, setCategory] = useState('All Products')
+  const [search, setSearch] = useState('')
+  const [cart, setCart] = useState({})
+
+  const [customerName, setCustomerName] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
+  const [customerAddress, setCustomerAddress] = useState('')
+  const [orderMessage, setOrderMessage] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  const [cartOpen, setCartOpen] = useState(false)
+  const [products, setProducts] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    async function loadProducts() {
+      try {
+        const data = await getProducts()
+        setProducts(Array.isArray(data) ? data : [])
+        setError('')
+      } catch (err) {
+        console.error('Product loading failed:', err)
+        setError(
+          'Unable to load products. Please check whether the backend is running.'
+        )
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadProducts()
+  }, [])
+
+  const visibleProducts = useMemo(
+    () =>
+      products.filter((product) => {
+        const matchesCategory =
+          category === 'All Products' || product.category === category
+
+        const matchesSearch =
+          `${product.name} ${product.category}`
+            .toLowerCase()
+            .includes(search.toLowerCase())
+
+        return matchesCategory && matchesSearch
+      }),
+    [products, category, search]
+  )
+
+  const cartItems = products.filter((product) => cart[product.id] > 0)
+
+  const cartCount = Object.values(cart).reduce(
+    (sum, qty) => sum + qty,
+    0
+  )
+
+  const total = cartItems.reduce(
+    (sum, product) =>
+      sum + wholesalePrice(product) * cart[product.id],
+    0
+  )
+
+  function addToCart(product) {
+    const minimum = Math.max(1, product.minimumOrderQuantity || 1)
+
+    setCart((current) => ({
+      ...current,
+      [product.id]: Math.max(current[product.id] || 0, minimum),
+    }))
+
+    setOrderMessage('')
+  }
+
+  function changeQuantity(product, amount) {
+    const minimum = Math.max(1, product.minimumOrderQuantity || 1)
+
+    setCart((current) => {
+      const next = { ...current }
+      const updated = (next[product.id] || 0) + amount
+
+      if (updated < minimum) {
+        delete next[product.id]
+      } else {
+        next[product.id] = updated
+      }
+
+      return next
+    })
+  }
+
+  async function handleCheckout(event) {
+    event.preventDefault()
+
+    if (submitting) return
+
+    if (cartItems.length === 0) {
+      setOrderMessage('Please add products to your bulk order.')
+      return
+    }
+
+    const belowMinimum = cartItems.find(
+      (product) =>
+        cart[product.id] < Math.max(1, product.minimumOrderQuantity || 1)
+    )
+
+    if (belowMinimum) {
+      setOrderMessage(
+        `Minimum order for ${belowMinimum.name} is ${belowMinimum.minimumOrderQuantity || 1} ${belowMinimum.unit || 'piece'}(s).`
+      )
+      return
+    }
+
+    if (
+      !customerName.trim() ||
+      !customerPhone.trim() ||
+      !customerAddress.trim()
+    ) {
+      setOrderMessage('Please complete all customer details.')
+      return
+    }
+
+    if (!/^[0-9]{10}$/.test(customerPhone.trim())) {
+      setOrderMessage('Please enter a valid 10-digit phone number.')
+      return
+    }
+
+    try {
+      setSubmitting(true)
+      setOrderMessage('Submitting your wholesale order...')
+
+      const orderData = {
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        customerAddress: customerAddress.trim(),
+        items: cartItems.map((product) => ({
+          productId: product.id,
+          quantity: cart[product.id],
+        })),
+      }
+
+      const savedOrder = await placeOrder(orderData)
+
+      alert(
+        `Wholesale order submitted successfully!\nOrder ID: ${savedOrder.id}`
+      )
+
+      setCart({})
+      setCartOpen(false)
+      setCustomerName('')
+      setCustomerPhone('')
+      setCustomerAddress('')
+      setOrderMessage('')
+    } catch (error) {
+      console.error('Order submission failed:', error)
+
+      setOrderMessage(
+        typeof error.response?.data === 'string'
+          ? error.response.data
+          : 'Unable to submit your order. Please try again.'
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="site-shell">
+      <div className="announcement">
+        WHOLESALE TEXTILE SUPPLIER · MADURAI, TAMIL NADU
+        <span>•</span> BULK AND ORDER-BASED SUPPLY
+      </div>
+
+      <header className="header">
+        <a className="brand" href="#home" aria-label="Sri Priya Textiles home">
+          <span className="brand-mark">SP</span>
+          <span>
+            SRI PRIYA <small>TEXTILES</small>
+          </span>
+        </a>
+
+        <nav className="main-nav">
+          <a href="#home">Home</a>
+          <a href="#shop">Collections</a>
+          <a href="#about">Our Story</a>
+          <a href="#contact">Contact</a>
+        </nav>
+
+        <button
+          className="cart-button"
+          onClick={() => setCartOpen(true)}
+          aria-label={`Open bulk order, ${cartCount} items`}
+        >
+          Bulk Order <b>{cartCount}</b>
+        </button>
+      </header>
+
+      <main>
+        <section className="hero" id="home">
+          <div className="hero-copy">
+            <p className="eyebrow">
+              <span className="eyebrow-line" />
+              A wholesale textile destination in Madurai
+            </p>
+
+            <h1>
+              Threads of tradition.
+              <br />
+              <em>Made for business.</em>
+            </h1>
+
+            <p className="hero-description">
+              Explore textile collections for retailers, shops,
+              institutions and bulk buyers. Contact Sri Priya Textiles
+              for wholesale requirements.
+            </p>
+
+            <div className="hero-actions">
+              <a className="button button-gold" href="#shop">
+                Explore collections <span>↗</span>
+              </a>
+
+              <a className="quiet-link" href="#wholesale">
+                Bulk enquiries
+              </a>
+            </div>
+
+            <div className="hero-proof">
+              <span>✦</span> Wholesale supply <i />
+              Bulk orders <i /> Madurai, Tamil Nadu
+            </div>
+          </div>
+
+          <div className="hero-visual">
+            <div className="hero-fabric fabric-left">
+              <span>01 / TEXTURE</span>
+            </div>
+
+            <div className="hero-fabric fabric-right">
+              <span>02 / HERITAGE</span>
+            </div>
+
+            <div className="hero-seal">
+              <span>SRI PRIYA</span>
+              <b>SP</b>
+              <span>TEXTILES · MADURAI</span>
+            </div>
+
+            <div className="hero-side-note">
+              A THOUGHTFUL
+              <br />
+              TEXTILE SELECTION
+            </div>
+          </div>
+
+          <div className="hero-bottom-label">
+            SRI PRIYA TEXTILES <span>EST. IN MADURAI</span>
+          </div>
+        </section>
+
+        <section className="benefit-strip">
+          <div>
+            <span>✧</span>
+            <p>
+              <b>Wholesale supply</b>
+              <small>For shops and bulk buyers</small>
+            </p>
+          </div>
+
+          <div>
+            <span>◇</span>
+            <p>
+              <b>Multiple collections</b>
+              <small>Textile essentials in one place</small>
+            </p>
+          </div>
+
+          <div>
+            <span>↗</span>
+            <p>
+              <b>Ready or made to order</b>
+              <small>Ask us about availability</small>
+            </p>
+          </div>
+        </section>
+
+        <section className="shop-section" id="shop">
+          <div className="section-topline">
+            <p className="eyebrow">Wholesale catalogue</p>
+            <span>OUR COLLECTIONS</span>
+          </div>
+
+          <div className="shop-heading">
+            <div>
+              <h2>
+                Find your <em>bulk requirements.</em>
+              </h2>
+              <p>
+                Browse our collections and select quantities according
+                to each product's minimum order requirement.
+              </p>
+            </div>
+          </div>
+
+          <div className="wholesale-notice">
+            Wholesale orders only. Minimum order quantities apply.
+            Contact us to confirm bulk pricing and availability.
+          </div>
+
+          <div className="shop-tools">
+            <div className="category-tabs">
+              {categories.map((item) => (
+                <button
+                  key={item}
+                  className={category === item ? 'active' : ''}
+                  onClick={() => setCategory(item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+
+            <label className="search-box">
+              <span>⌕</span>
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search textiles..."
+                aria-label="Search products"
+              />
+            </label>
+          </div>
+
+          <div className="results-line">
+            <span>
+              {loading ? 'Loading...' : `${visibleProducts.length} products`}
+            </span>
+            <span>Wholesale product catalogue</span>
+          </div>
+
+          {loading && (
+            <div className="empty-state">Loading products...</div>
+          )}
+
+          {error && <div className="empty-state">{error}</div>}
+
+          {!loading && !error && (
+            <>
+              <div className="product-grid">
+                {visibleProducts.map((product) => (
+                  <article className="product-card" key={product.id}>
+                    <div className="product-image-wrap">
+                      <ProductArtwork
+                        tone={toneFor(product.category)}
+                        imageUrl={product.imageUrl}
+                        name={product.name}
+                      />
+
+                      <span className="product-tag">
+                        {product.supplyType || 'Available'}
+                      </span>
+                    </div>
+
+                    <div className="product-info">
+                      <p className="product-category">{product.category}</p>
+                      <h3>{product.name}</h3>
+
+                      <p className="product-description">
+                        {product.description}
+                      </p>
+
+                      <p className="product-moq">
+                        Minimum order: <b>{product.minimumOrderQuantity || 1} {product.unit || 'piece'}(s)</b>
+                      </p>
+
+                      <div className="product-price">
+                        <b>{money(wholesalePrice(product))}</b>
+                        <span>per {product.unit || 'piece'}</span>
+                      </div>
+
+                      <button
+                        className="add-button"
+                        onClick={() => addToCart(product)}
+                      >
+                        Add minimum quantity <span>+</span>
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {visibleProducts.length === 0 && (
+                <div className="empty-state">
+                  No products available yet. Try another category or search.
+                </div>
+              )}
+            </>
+          )}
+
+          <p className="catalogue-disclaimer">
+            Prices shown are wholesale catalogue prices. Please confirm
+            availability and final pricing before order confirmation.
+          </p>
+        </section>
+
+        <section className="wholesale-section" id="wholesale">
+          <div className="wholesale-pattern">
+            <span>SP</span>
+          </div>
+
+          <div className="wholesale-copy">
+            <p className="eyebrow">
+              For retailers, institutions and bulk buyers
+            </p>
+
+            <h2>
+              Good business
+              <br />
+              starts with <em>good fabric.</em>
+            </h2>
+
+            <p>
+              Looking for bulk quantities, school uniform material or
+              a made-to-order requirement? Contact us to discuss
+              availability and wholesale pricing.
+            </p>
+
+            <a className="button button-dark" href="#contact">
+              Enquire about bulk orders <span>↗</span>
+            </a>
+          </div>
+        </section>
+
+        <section className="about-section" id="about">
+          <p className="eyebrow">The Sri Priya promise</p>
+
+          <h2>
+            Textiles for your business.
+            <br />
+            <em>Service you can count on.</em>
+          </h2>
+
+          <p>
+            Based in Madurai, Tamil Nadu, Sri Priya Textiles offers
+            textile collections for retailers, institutions and
+            wholesale buyers. We look forward to serving your business.
+          </p>
+        </section>
+      </main>
+
+      <footer id="contact">
+        <div className="footer-main">
+          <div>
+            <a className="brand brand-footer" href="#home">
+              <span className="brand-mark">SP</span>
+              <span>
+                SRI PRIYA <small>TEXTILES</small>
+              </span>
+            </a>
+            <p>Wholesale textile collections for shops and bulk buyers.</p>
+          </div>
+
+          <div>
+            <p className="footer-label">FIND US</p>
+            <p>Madurai, Tamil Nadu, India</p>
+          </div>
+
+          <div>
+            <p className="footer-label">GET IN TOUCH</p>
+            <p>Phone and WhatsApp details to be added</p>
+            <p>Email details to be added</p>
+          </div>
+        </div>
+
+        <div className="footer-bottom">
+          <span>© {new Date().getFullYear()} Sri Priya Textiles</span>
+          <span>Made with care in Madurai</span>
+        </div>
+      </footer>
+
+      {cartOpen && (
+        <div
+          className="drawer-backdrop"
+          onClick={() => setCartOpen(false)}
+        >
+          <aside
+            className="cart-drawer"
+            onClick={(event) => event.stopPropagation()}
+            aria-label="Wholesale order"
+          >
+            <div className="drawer-heading">
+              <div>
+                <p className="eyebrow">Your bulk selection</p>
+                <h2>Wholesale Order ({cartCount})</h2>
+              </div>
+
+              <button
+                className="close-drawer"
+                onClick={() => setCartOpen(false)}
+                aria-label="Close order"
+              >
+                ×
+              </button>
+            </div>
+
+            {cartItems.length === 0 ? (
+              <div className="cart-empty">
+                <span>◇</span>
+                <h3>Your order is waiting.</h3>
+                <p>Add products from our catalogue to prepare a bulk order.</p>
+
+                <button
+                  className="button button-dark"
+                  onClick={() => setCartOpen(false)}
+                >
+                  Continue browsing
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="cart-list">
+                  {cartItems.map((product) => (
+                    <div className="cart-row" key={product.id}>
+                      <div
+                        className={`cart-swatch ${toneFor(product.category)}`}
+                      />
+
+                      <div className="cart-item-info">
+                        <b>{product.name}</b>
+
+                        <small>
+                          {money(wholesalePrice(product))} per {product.unit || 'piece'}
+                        </small>
+
+                        <small>
+                          Minimum: {product.minimumOrderQuantity || 1}
+                        </small>
+
+                        <div className="quantity-control">
+                          <button
+                            onClick={() => changeQuantity(product, -1)}
+                          >
+                            -
+                          </button>
+
+                          <span>{cart[product.id]}</span>
+
+                          <button
+                            onClick={() => changeQuantity(product, 1)}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      <b>
+                        {money(wholesalePrice(product) * cart[product.id])}
+                      </b>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="cart-total">
+                  <span>Estimated wholesale subtotal</span>
+                  <b>{money(total)}</b>
+                </div>
+
+                <p className="cart-note">
+                  Shipping and final order availability will be confirmed
+                  by Sri Priya Textiles.
+                </p>
+
+                <form className="checkout-form" onSubmit={handleCheckout}>
+                  <h3>Wholesale Buyer Details</h3>
+
+                  <input
+                    type="text"
+                    placeholder="Buyer / business name"
+                    value={customerName}
+                    onChange={(event) => setCustomerName(event.target.value)}
+                    required
+                  />
+
+                  <input
+                    type="tel"
+                    placeholder="10-digit phone number"
+                    value={customerPhone}
+                    onChange={(event) => setCustomerPhone(event.target.value)}
+                    pattern="[0-9]{10}"
+                    maxLength="10"
+                    required
+                  />
+
+                  <textarea
+                    placeholder="Business / delivery address"
+                    value={customerAddress}
+                    onChange={(event) => setCustomerAddress(event.target.value)}
+                    rows="3"
+                    required
+                  />
+
+                  <button
+                    className="button button-dark"
+                    type="submit"
+                    disabled={submitting}
+                  >
+                    {submitting ? 'Submitting...' : 'Submit wholesale order'}
+                  </button>
+
+                  {orderMessage && (
+                    <p className="checkout-message" role="status">
+                      {orderMessage}
+                    </p>
+                  )}
+                </form>
+              </>
+            )}
+          </aside>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default App
