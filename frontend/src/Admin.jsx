@@ -14,10 +14,8 @@ const emptyProduct = {
   stockQuantity: 0,
   imageUrl: '',
   active: true,
+  available: true,
   supplyType: 'READY_STOCK',
-  active: true,
-available: true,
-supplyType: 'READY_STOCK',
 }
 
 const orderStatuses = [
