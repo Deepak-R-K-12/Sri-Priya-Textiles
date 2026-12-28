@@ -15,6 +15,9 @@ const emptyProduct = {
   imageUrl: '',
   active: true,
   supplyType: 'READY_STOCK',
+  active: true,
+available: true,
+supplyType: 'READY_STOCK',
 }
 
 const orderStatuses = [
@@ -136,6 +139,7 @@ export default function Admin() {
       stockQuantity: product.stockQuantity ?? 0,
       imageUrl: product.imageUrl || '',
       active: product.active,
+      available: product.available ?? true,
       supplyType: product.supplyType || 'READY_STOCK',
     })
 
@@ -461,7 +465,7 @@ export default function Admin() {
                     <th>MOQ</th>
                     <th>Stock</th>
                     <th>Supply</th>
-                    <th>Status</th>
+                    <th>Availability</th>
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -481,7 +485,9 @@ export default function Admin() {
                           ? 'Made to Order'
                           : 'Ready Stock'}
                       </td>
-                      <td>{product.active ? 'Active' : 'Inactive'}</td>
+                      <td>
+  {product.available !== false ? 'Available' : 'Unavailable'}
+</td>
                       <td>
                         <button
                           style={styles.editButton}
@@ -641,6 +647,15 @@ function ProductForm({
         />
         Product active and visible in storefront
       </label>
+      <label style={styles.checkboxLabel}>
+  <input
+    type="checkbox"
+    name="available"
+    checked={form.available}
+    onChange={updateField}
+  />
+  Product available for wholesale orders
+</label>
 
       <div style={styles.formActions}>
         <button style={styles.button} type="submit">

@@ -3,6 +3,7 @@ package com.sripriya.textiles.security;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -21,6 +22,9 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtFilter;
 
+    @Value("${app.cors.allowed-origin:http://localhost:5173}")
+    private String frontendOrigin;
+
     public SecurityConfig(JwtAuthenticationFilter jwtFilter) {
         this.jwtFilter = jwtFilter;
     }
@@ -31,13 +35,23 @@ public class SecurityConfig {
     }
 
     @Bean
+public org.springframework.security.core.userdetails.UserDetailsService userDetailsService() {
+    return username -> {
+        throw new org.springframework.security.core.userdetails.UsernameNotFoundException(
+            "JWT authentication is used"
+        );
+    };
+}
+
+    @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
 
         config.setAllowedOrigins(List.of(
             "http://localhost:5173",
             "http://localhost:5174",
-            "http://localhost:3000"
+            "http://localhost:3000",
+            frontendOrigin
         ));
 
         config.setAllowedMethods(List.of(
@@ -68,6 +82,8 @@ public class SecurityConfig {
                 corsConfigurationSource()
             ))
             .csrf(csrf -> csrf.disable())
+            .httpBasic(basic -> basic.disable())
+            .formLogin(form -> form.disable())
             .sessionManagement(session ->
                 session.sessionCreationPolicy(
                     SessionCreationPolicy.STATELESS

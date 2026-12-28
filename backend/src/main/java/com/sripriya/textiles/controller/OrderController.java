@@ -3,12 +3,14 @@ package com.sripriya.textiles.controller;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.sripriya.textiles.model.CustomerOrder;
 import com.sripriya.textiles.model.Product;
@@ -24,21 +27,13 @@ import com.sripriya.textiles.repository.ProductRepository;
 
 @RestController
 @RequestMapping("/api/orders")
-@CrossOrigin(origins = {
-    "http://localhost:5173",
-    "http://localhost:5174",
-    "http://localhost:3000"
-})
 public class OrderController {
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
 
     private static final Set<String> VALID_STATUSES = Set.of(
-        "PENDING",
-        "CONFIRMED",
-        "COMPLETED",
-        "CANCELLED"
+        "PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"
     );
 
     public OrderController(
@@ -54,148 +49,279 @@ public class OrderController {
     }
 
     @PatchMapping("/{orderId}/status")
+    @Transactional
     public ResponseEntity<?> updateOrderStatus(
             @PathVariable String orderId,
             @RequestBody UpdateOrderStatusRequest request) {
 
-        if (request.status() == null ||
-                request.status().isBlank()) {
+        if (request == null || request.status() == null
+                || request.status().isBlank()) {
             return ResponseEntity.badRequest()
                     .body("Order status is required.");
         }
 
-        String newStatus = request.status()
-                .trim()
-                .toUpperCase();
+        String newStatus = request.status().trim().toUpperCase();
 
         if (!VALID_STATUSES.contains(newStatus)) {
             return ResponseEntity.badRequest()
                     .body("Invalid order status.");
         }
 
-        CustomerOrder order = orderRepository
-                .findById(orderId)
-                .orElse(null);
+        CustomerOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Order not found."));
 
-        if (order == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body("Order not found.");
+        String currentStatus = order.getStatus();
+
+        if ("CANCELLED".equals(currentStatus)) {
+            if ("CANCELLED".equals(newStatus)) {
+                return ResponseEntity.ok(order);
+            }
+
+            return ResponseEntity.badRequest()
+                    .body("A cancelled order cannot be changed.");
         }
 
-        order.setStatus(newStatus);
+        if ("COMPLETED".equals(currentStatus)) {
+            return ResponseEntity.badRequest()
+                    .body("A completed order cannot be changed.");
+        }
 
-        return ResponseEntity.ok(orderRepository.save(order));
+        // Older pending orders did not deduct stock at checkout.
+        if ("PENDING".equals(currentStatus)) {
+
+            if ("CONFIRMED".equals(newStatus)
+                    || "CANCELLED".equals(newStatus)
+                    || "COMPLETED".equals(newStatus)) {
+
+                order.setStatus(newStatus);
+                return ResponseEntity.ok(orderRepository.save(order));
+            }
+
+            return ResponseEntity.badRequest()
+                    .body("Invalid order status transition.");
+        }
+
+        if (!"CONFIRMED".equals(currentStatus)) {
+            return ResponseEntity.badRequest()
+                    .body("Invalid order status transition.");
+        }
+
+        // Atomically complete only if the order is still CONFIRMED.
+        if ("COMPLETED".equals(newStatus)) {
+
+            long completed =
+                    orderRepository.completeConfirmedOrder(orderId);
+
+            if (completed == 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Order was already changed. Please refresh the order list.");
+            }
+
+            order.setStatus("COMPLETED");
+            return ResponseEntity.ok(order);
+        }
+
+        if (!"CANCELLED".equals(newStatus)) {
+            return ResponseEntity.badRequest()
+                    .body("Confirmed orders can only be completed or cancelled.");
+        }
+
+        // Atomically cancel only if the order is still CONFIRMED.
+        long cancelled = orderRepository.cancelConfirmedOrder(orderId);
+
+        if (cancelled == 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Order was already changed. Please refresh the order list.");
+        }
+
+        // Restore ready stock after successfully claiming cancellation.
+        if (order.getItems() != null) {
+
+            for (CustomerOrder.OrderItem item : order.getItems()) {
+
+                if ("READY_STOCK".equalsIgnoreCase(item.getSupplyType())) {
+
+                    long restored = productRepository.restoreReadyStock(
+                            item.getProductId(),
+                            item.getQuantity()
+                    );
+
+                    if (restored == 0) {
+                        throw new IllegalStateException(
+                                "Could not restore stock for "
+                                + item.getProductName());
+                    }
+                }
+            }
+        }
+
+        order.setStatus("CANCELLED");
+        return ResponseEntity.ok(order);
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<?> createOrder(
             @RequestBody CreateOrderRequest request) {
 
-        if (request.customerName() == null ||
-                request.customerName().isBlank() ||
-                request.customerPhone() == null ||
-                !request.customerPhone().matches("[0-9]{10}") ||
-                request.customerAddress() == null ||
-                request.customerAddress().isBlank() ||
-                request.items() == null ||
-                request.items().isEmpty()) {
+        if (request == null
+                || request.customerName() == null
+                || request.customerName().isBlank()
+                || request.customerPhone() == null
+                || !request.customerPhone().matches("[0-9]{10}")
+                || request.customerAddress() == null
+                || request.customerAddress().isBlank()
+                || request.items() == null
+                || request.items().isEmpty()) {
 
             return ResponseEntity.badRequest()
                     .body("Please provide valid buyer details and order items.");
         }
 
-        try {
-            CustomerOrder order = new CustomerOrder();
+        // Combine duplicate product IDs.
+        Map<String, Integer> quantities = new LinkedHashMap<>();
 
-            order.setCustomerName(request.customerName().trim());
-            order.setCustomerPhone(request.customerPhone());
-            order.setCustomerAddress(request.customerAddress().trim());
+        for (OrderItemRequest item : request.items()) {
 
-            List<CustomerOrder.OrderItem> orderItems =
-                    new ArrayList<>();
+            if (item == null
+                    || item.productId() == null
+                    || item.productId().isBlank()
+                    || item.quantity() <= 0) {
 
-            double total = 0;
-
-            for (OrderItemRequest item : request.items()) {
-
-                if (item == null ||
-                        item.productId() == null ||
-                        item.productId().isBlank() ||
-                        item.quantity() <= 0) {
-
-                    return ResponseEntity.badRequest()
-                            .body("Invalid product or quantity.");
-                }
-
-                Product product = productRepository
-                        .findById(item.productId())
-                        .orElse(null);
-
-                if (product == null || !product.isActive()) {
-                    return ResponseEntity.badRequest()
-                            .body("A selected product is unavailable.");
-                }
-
-                int minimum = Math.max(
-                    1,
-                    product.getMinimumOrderQuantity()
-                );
-
-                if (item.quantity() < minimum) {
-                    return ResponseEntity.badRequest()
-                            .body("Minimum wholesale order for "
-                                    + product.getName() + " is "
-                                    + minimum + " "
-                                    + product.getUnit() + "(s).");
-                }
-
-                if ("READY_STOCK".equalsIgnoreCase(product.getSupplyType())
-                        && item.quantity() > product.getStockQuantity()) {
-
-                    return ResponseEntity.badRequest()
-                            .body("Insufficient stock for "
-                                    + product.getName());
-                }
-
-                Double wholesalePrice = product.getWholesalePrice();
-
-                if (!Double.isFinite(wholesalePrice)
-                        || wholesalePrice <= 0) {
-                    return ResponseEntity.badRequest()
-                            .body("Wholesale price is not configured for "
-                                    + product.getName());
-                }
-
-                CustomerOrder.OrderItem orderItem =
-                        new CustomerOrder.OrderItem();
-
-                orderItem.setProductId(product.getId());
-                orderItem.setProductName(product.getName());
-                orderItem.setQuantity(item.quantity());
-                orderItem.setPrice(wholesalePrice);
-
-                orderItems.add(orderItem);
-
-                total += wholesalePrice * item.quantity();
+                return ResponseEntity.badRequest()
+                        .body("Invalid product or quantity.");
             }
 
-            order.setItems(orderItems);
-            order.setTotalAmount(total);
-            order.setStatus("PENDING");
-            order.setOrderDate(LocalDateTime.now());
-
-            CustomerOrder savedOrder =
-                    orderRepository.save(order);
-
-            return ResponseEntity.status(HttpStatus.CREATED)
-                    .body(savedOrder);
-
-        } catch (Exception exception) {
-            exception.printStackTrace();
-
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Unable to place wholesale order. Please try again.");
+            try {
+                quantities.merge(
+                    item.productId(),
+                    item.quantity(),
+                    Math::addExact
+                );
+            } catch (ArithmeticException exception) {
+                return ResponseEntity.badRequest()
+                        .body("Order quantity is too large.");
+            }
         }
+
+        CustomerOrder order = new CustomerOrder();
+
+        order.setCustomerName(request.customerName().trim());
+        order.setCustomerPhone(request.customerPhone().trim());
+        order.setCustomerAddress(request.customerAddress().trim());
+
+        List<CustomerOrder.OrderItem> orderItems = new ArrayList<>();
+
+        double total = 0;
+
+        // Validate products and prepare order items.
+        for (Map.Entry<String, Integer> entry : quantities.entrySet()) {
+
+            Product product = productRepository
+                    .findById(entry.getKey())
+                    .orElse(null);
+
+            if (product == null
+                    || !product.isActive()
+                    || !product.isAvailable()) {
+
+                return ResponseEntity.badRequest()
+                        .body("A selected product is unavailable.");
+            }
+
+            int quantity = entry.getValue();
+
+            int minimum = Math.max(
+                1,
+                product.getMinimumOrderQuantity()
+            );
+
+            if (quantity < minimum) {
+                return ResponseEntity.badRequest()
+                        .body("Minimum wholesale order for "
+                                + product.getName() + " is "
+                                + minimum + " "
+                                + product.getUnit() + "(s).");
+            }
+
+            String supplyType = product.getSupplyType();
+
+            if (supplyType == null || supplyType.isBlank()) {
+                supplyType = "READY_STOCK";
+            }
+
+            supplyType = supplyType.trim().toUpperCase();
+
+            if (!supplyType.equals("READY_STOCK")
+                    && !supplyType.equals("MADE_TO_ORDER")) {
+
+                return ResponseEntity.badRequest()
+                        .body("Invalid supply type for "
+                                + product.getName());
+            }
+
+            Double wholesalePrice = product.getWholesalePrice();
+
+            if (wholesalePrice == null
+                    || !Double.isFinite(wholesalePrice)
+                    || wholesalePrice <= 0) {
+
+                return ResponseEntity.badRequest()
+                        .body("Wholesale price is not configured for "
+                                + product.getName());
+            }
+
+            CustomerOrder.OrderItem orderItem =
+                    new CustomerOrder.OrderItem();
+
+            orderItem.setProductId(product.getId());
+            orderItem.setProductName(product.getName());
+            orderItem.setQuantity(quantity);
+            orderItem.setPrice(wholesalePrice);
+            orderItem.setSupplyType(supplyType);
+
+            orderItems.add(orderItem);
+
+            total += wholesalePrice * quantity;
+        }
+
+        if (!Double.isFinite(total) || total <= 0) {
+            return ResponseEntity.badRequest()
+                    .body("Invalid order total.");
+        }
+
+        // Atomically deduct ready stock.
+        // MongoDB transaction rolls back changes if a later step fails.
+        for (CustomerOrder.OrderItem item : orderItems) {
+
+            if ("READY_STOCK".equals(item.getSupplyType())) {
+
+                long deducted = productRepository.deductReadyStock(
+                        item.getProductId(),
+                        item.getQuantity()
+                );
+
+                if (deducted == 0) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Insufficient stock or product unavailable: "
+                            + item.getProductName());
+                }
+            }
+        }
+
+        order.setItems(orderItems);
+        order.setTotalAmount(total);
+        order.setStatus("CONFIRMED");
+        order.setOrderDate(LocalDateTime.now());
+
+        CustomerOrder savedOrder = orderRepository.save(order);
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(savedOrder);
     }
 
     public record UpdateOrderStatusRequest(String status) {}

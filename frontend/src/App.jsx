@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from 'react'
 import { getProducts, placeOrder } from './api'
 import Admin from './Admin'
@@ -14,6 +15,10 @@ const categories = [
 
 function wholesalePrice(product) {
   return Number(product.wholesalePrice ?? product.price ?? 0)
+}
+
+function isProductAvailable(product) {
+  return product.available !== false
 }
 
 function money(value) {
@@ -63,6 +68,14 @@ function toneFor(category) {
 
   return tones[category] || 'sand'
 }
+
+const WHATSAPP_NUMBER = '919159160468'
+
+const WHATSAPP_MESSAGE =
+  'Hello Sri Priya Textiles, I am interested in your wholesale products. Please share the product catalogue and order details.'
+
+const WHATSAPP_LINK =
+  `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`
 
 function App() {
   if (window.location.pathname === '/admin') {
@@ -133,6 +146,11 @@ function App() {
   )
 
   function addToCart(product) {
+    if (!isProductAvailable(product)) {
+      setOrderMessage(`${product.name} is currently unavailable.`)
+      return
+    }
+
     const minimum = Math.max(1, product.minimumOrderQuantity || 1)
 
     setCart((current) => ({
@@ -144,6 +162,8 @@ function App() {
   }
 
   function changeQuantity(product, amount) {
+    if (amount > 0 && !isProductAvailable(product)) return
+
     const minimum = Math.max(1, product.minimumOrderQuantity || 1)
 
     setCart((current) => {
@@ -167,6 +187,17 @@ function App() {
 
     if (cartItems.length === 0) {
       setOrderMessage('Please add products to your bulk order.')
+      return
+    }
+
+    const unavailableProduct = cartItems.find(
+      (product) => !isProductAvailable(product)
+    )
+
+    if (unavailableProduct) {
+      setOrderMessage(
+        `${unavailableProduct.name} is unavailable. Please remove it from your order.`
+      )
       return
     }
 
@@ -213,7 +244,7 @@ function App() {
       const savedOrder = await placeOrder(orderData)
 
       alert(
-        `Wholesale order submitted successfully!\nOrder ID: ${savedOrder.id}`
+        `ORDER CONFIRMED!\n\nYour wholesale order has been confirmed successfully.\nOrder ID: ${savedOrder.id}`
       )
 
       setCart({})
@@ -228,7 +259,9 @@ function App() {
       setOrderMessage(
         typeof error.response?.data === 'string'
           ? error.response.data
-          : 'Unable to submit your order. Please try again.'
+          : error.response?.data?.detail ||
+            error.response?.data?.message ||
+            'Unable to submit your order. Please try again.'
       )
     } finally {
       setSubmitting(false)
@@ -428,7 +461,9 @@ function App() {
                       />
 
                       <span className="product-tag">
-                        {product.supplyType || 'Available'}
+                        {isProductAvailable(product)
+                          ? 'Available'
+                          : 'Unavailable'}
                       </span>
                     </div>
 
@@ -441,7 +476,11 @@ function App() {
                       </p>
 
                       <p className="product-moq">
-                        Minimum order: <b>{product.minimumOrderQuantity || 1} {product.unit || 'piece'}(s)</b>
+                        Minimum order:{' '}
+                        <b>
+                          {product.minimumOrderQuantity || 1}{' '}
+                          {product.unit || 'piece'}(s)
+                        </b>
                       </p>
 
                       <div className="product-price">
@@ -452,8 +491,12 @@ function App() {
                       <button
                         className="add-button"
                         onClick={() => addToCart(product)}
+                        disabled={!isProductAvailable(product)}
                       >
-                        Add minimum quantity <span>+</span>
+                        {isProductAvailable(product)
+                          ? 'Add minimum quantity'
+                          : 'Currently unavailable'}
+                        {isProductAvailable(product) && <span>+</span>}
                       </button>
                     </div>
                   </article>
@@ -600,12 +643,17 @@ function App() {
                         <b>{product.name}</b>
 
                         <small>
-                          {money(wholesalePrice(product))} per {product.unit || 'piece'}
+                          {money(wholesalePrice(product))} per{' '}
+                          {product.unit || 'piece'}
                         </small>
 
                         <small>
                           Minimum: {product.minimumOrderQuantity || 1}
                         </small>
+
+                        {!isProductAvailable(product) && (
+                          <small>Unavailable — remove this item.</small>
+                        )}
 
                         <div className="quantity-control">
                           <button
@@ -618,6 +666,7 @@ function App() {
 
                           <button
                             onClick={() => changeQuantity(product, 1)}
+                            disabled={!isProductAvailable(product)}
                           >
                             +
                           </button>
@@ -673,7 +722,10 @@ function App() {
                   <button
                     className="button button-dark"
                     type="submit"
-                    disabled={submitting}
+                    disabled={
+                      submitting ||
+                      cartItems.some((product) => !isProductAvailable(product))
+                    }
                   >
                     {submitting ? 'Submitting...' : 'Submit wholesale order'}
                   </button>
@@ -689,6 +741,17 @@ function App() {
           </aside>
         </div>
       )}
+
+      <a
+        href={WHATSAPP_LINK}
+        className="whatsapp-float"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Contact Sri Priya Textiles on WhatsApp"
+      >
+        <span>WhatsApp Wholesale Enquiry</span>
+        <b>WA</b>
+      </a>
     </div>
   )
 }

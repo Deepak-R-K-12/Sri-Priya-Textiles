@@ -1,3 +1,4 @@
+
 package com.sripriya.textiles.model;
 
 import org.springframework.data.annotation.Id;
@@ -13,17 +14,17 @@ public class Product {
     private String category;
     private String description;
 
-    // Kept for compatibility with existing records
     private double price;
-
-    // Actual wholesale price
     private Double wholesalePrice;
 
     private String unit;
     private int minimumOrderQuantity;
     private int stockQuantity;
     private String imageUrl;
+
     private boolean active = true;
+    private Boolean available = true;
+
     private String supplyType = "READY_STOCK";
 
     public Product() {}
@@ -49,6 +50,7 @@ public class Product {
         this.stockQuantity = stockQuantity;
         this.imageUrl = imageUrl;
         this.active = active;
+        this.available = true;
         this.supplyType = supplyType;
     }
 
@@ -59,7 +61,9 @@ public class Product {
     public void setName(String name) { this.name = name; }
 
     public String getCategory() { return category; }
-    public void setCategory(String category) { this.category = category; }
+    public void setCategory(String category) {
+        this.category = category;
+    }
 
     public String getDescription() { return description; }
     public void setDescription(String description) {
@@ -102,6 +106,14 @@ public class Product {
     public void setActive(boolean active) {
         this.active = active;
     }
+
+    public boolean isAvailable() {
+    return available == null || available;
+}
+
+public void setAvailable(Boolean available) {
+    this.available = available;
+}
 
     public String getSupplyType() { return supplyType; }
     public void setSupplyType(String supplyType) {

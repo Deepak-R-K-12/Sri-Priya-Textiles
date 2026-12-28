@@ -1,3 +1,4 @@
+
 package com.sripriya.textiles.model;
 
 import java.time.LocalDateTime;
@@ -19,9 +20,7 @@ public class CustomerOrder {
     private List<OrderItem> items;
 
     private double totalAmount;
-
     private String status;
-
     private LocalDateTime orderDate;
 
     public CustomerOrder() {
@@ -97,6 +96,7 @@ public class CustomerOrder {
         private String productName;
         private int quantity;
         private double price;
+        private String supplyType;
 
         public OrderItem() {
         }
@@ -131,6 +131,14 @@ public class CustomerOrder {
 
         public void setPrice(double price) {
             this.price = price;
+        }
+
+        public String getSupplyType() {
+            return supplyType;
+        }
+
+        public void setSupplyType(String supplyType) {
+            this.supplyType = supplyType;
         }
     }
 }
