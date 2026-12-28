@@ -8,6 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.mongodb.client.result.UpdateResult;
 import com.sripriya.textiles.model.CustomerOrder;
 import com.sripriya.textiles.model.Product;
 import com.sripriya.textiles.repository.OrderRepository;
@@ -31,6 +36,7 @@ public class OrderController {
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
+    private final MongoTemplate mongoTemplate;
 
     private static final Set<String> VALID_STATUSES = Set.of(
         "PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"
@@ -38,9 +44,12 @@ public class OrderController {
 
     public OrderController(
             OrderRepository orderRepository,
-            ProductRepository productRepository) {
+            ProductRepository productRepository,
+            MongoTemplate mongoTemplate) {
+
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
+        this.mongoTemplate = mongoTemplate;
     }
 
     @GetMapping
@@ -87,19 +96,15 @@ public class OrderController {
                     .body("A completed order cannot be changed.");
         }
 
-        // Older pending orders did not deduct stock at checkout.
         if ("PENDING".equals(currentStatus)) {
 
-            if ("CONFIRMED".equals(newStatus)
-                    || "CANCELLED".equals(newStatus)
-                    || "COMPLETED".equals(newStatus)) {
-
-                order.setStatus(newStatus);
+            if ("CANCELLED".equals(newStatus)) {
+                order.setStatus("CANCELLED");
                 return ResponseEntity.ok(orderRepository.save(order));
             }
 
             return ResponseEntity.badRequest()
-                    .body("Invalid order status transition.");
+                    .body("Pending orders cannot be confirmed or completed without stock reservation.");
         }
 
         if (!"CONFIRMED".equals(currentStatus)) {
@@ -107,16 +112,24 @@ public class OrderController {
                     .body("Invalid order status transition.");
         }
 
-        // Atomically complete only if the order is still CONFIRMED.
+        Query confirmedOrderQuery = new Query(
+            Criteria.where("_id").is(orderId)
+                    .and("status").is("CONFIRMED")
+        );
+
         if ("COMPLETED".equals(newStatus)) {
 
-            long completed =
-                    orderRepository.completeConfirmedOrder(orderId);
+            UpdateResult result = mongoTemplate.updateFirst(
+                confirmedOrderQuery,
+                new Update().set("status", "COMPLETED"),
+                CustomerOrder.class
+            );
 
-            if (completed == 0) {
+            if (result.getModifiedCount() == 0) {
                 throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Order was already changed. Please refresh the order list.");
+                    HttpStatus.CONFLICT,
+                    "Order was already changed. Please refresh the order list."
+                );
             }
 
             order.setStatus("COMPLETED");
@@ -128,31 +141,43 @@ public class OrderController {
                     .body("Confirmed orders can only be completed or cancelled.");
         }
 
-        // Atomically cancel only if the order is still CONFIRMED.
-        long cancelled = orderRepository.cancelConfirmedOrder(orderId);
+        UpdateResult cancelled = mongoTemplate.updateFirst(
+            confirmedOrderQuery,
+            new Update().set("status", "CANCELLED"),
+            CustomerOrder.class
+        );
 
-        if (cancelled == 0) {
+        if (cancelled.getModifiedCount() == 0) {
             throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Order was already changed. Please refresh the order list.");
+                HttpStatus.CONFLICT,
+                "Order was already changed. Please refresh the order list."
+            );
         }
 
-        // Restore ready stock after successfully claiming cancellation.
         if (order.getItems() != null) {
 
             for (CustomerOrder.OrderItem item : order.getItems()) {
 
                 if ("READY_STOCK".equalsIgnoreCase(item.getSupplyType())) {
 
-                    long restored = productRepository.restoreReadyStock(
-                            item.getProductId(),
-                            item.getQuantity()
+                    Query productQuery = new Query(
+                        Criteria.where("_id").is(item.getProductId())
                     );
 
-                    if (restored == 0) {
+                    UpdateResult restored = mongoTemplate.updateFirst(
+                        productQuery,
+                        new Update().inc(
+                            "stockQuantity",
+                            item.getQuantity()
+                        ),
+                        Product.class
+                    );
+
+                    if (restored.getMatchedCount() == 0) {
                         throw new IllegalStateException(
-                                "Could not restore stock for "
-                                + item.getProductName());
+                            "Could not restore stock for "
+                            + item.getProductName()
+                        );
                     }
                 }
             }
@@ -181,7 +206,6 @@ public class OrderController {
                     .body("Please provide valid buyer details and order items.");
         }
 
-        // Combine duplicate product IDs.
         Map<String, Integer> quantities = new LinkedHashMap<>();
 
         for (OrderItemRequest item : request.items()) {
@@ -217,7 +241,6 @@ public class OrderController {
 
         double total = 0;
 
-        // Validate products and prepare order items.
         for (Map.Entry<String, Integer> entry : quantities.entrySet()) {
 
             Product product = productRepository
@@ -293,22 +316,40 @@ public class OrderController {
                     .body("Invalid order total.");
         }
 
-        // Atomically deduct ready stock.
-        // MongoDB transaction rolls back changes if a later step fails.
+        // Atomically deduct stock only when sufficient stock exists.
         for (CustomerOrder.OrderItem item : orderItems) {
 
             if ("READY_STOCK".equals(item.getSupplyType())) {
 
-                long deducted = productRepository.deductReadyStock(
-                        item.getProductId(),
-                        item.getQuantity()
+                Query stockQuery = new Query(
+                    new Criteria().andOperator(
+                        Criteria.where("_id").is(item.getProductId()),
+                        Criteria.where("active").is(true),
+                        Criteria.where("available").ne(false),
+                        new Criteria().orOperator(
+                            Criteria.where("supplyType").is("READY_STOCK"),
+                            Criteria.where("supplyType").is(null)
+                        ),
+                        Criteria.where("stockQuantity")
+                                .gte(item.getQuantity())
+                    )
                 );
 
-                if (deducted == 0) {
+                UpdateResult deducted = mongoTemplate.updateFirst(
+                    stockQuery,
+                    new Update().inc(
+                        "stockQuantity",
+                        -item.getQuantity()
+                    ),
+                    Product.class
+                );
+
+                if (deducted.getModifiedCount() == 0) {
                     throw new ResponseStatusException(
-                            HttpStatus.CONFLICT,
-                            "Insufficient stock or product unavailable: "
-                            + item.getProductName());
+                        HttpStatus.CONFLICT,
+                        "Insufficient stock or product unavailable: "
+                        + item.getProductName()
+                    );
                 }
             }
         }

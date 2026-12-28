@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -43,16 +42,21 @@ public class ProductController {
 
     @GetMapping("/{id}")
     public Product getProduct(@PathVariable String id) {
-        return productRepository.findById(id)
+        Product product = productRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Product not found"));
+
+        if (!product.isActive()) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Product not found");
+        }
+
+        return product;
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
     public Product createProduct(@RequestBody Product product) {
         validate(product);
-        product.setId(null);
         return productRepository.save(product);
     }
 
@@ -75,58 +79,81 @@ public class ProductController {
         existing.setUnit(updated.getUnit());
         existing.setMinimumOrderQuantity(
                 updated.getMinimumOrderQuantity());
-        existing.setStockQuantity(updated.getStockQuantity());
         existing.setImageUrl(updated.getImageUrl());
         existing.setActive(updated.isActive());
         existing.setAvailable(updated.isAvailable());
         existing.setSupplyType(updated.getSupplyType());
 
+        // IMPORTANT:
+        // Do not update stockQuantity here.
+        // Existing stock is preserved during product detail edits.
+
         return productRepository.save(existing);
     }
 
     @DeleteMapping("/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteProduct(@PathVariable String id) {
-        if (!productRepository.existsById(id)) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Product not found");
-        }
 
-        productRepository.deleteById(id);
+        Product product = productRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Product not found"));
+
+        // Soft delete: preserve the product record and its stock.
+        product.setActive(false);
+        productRepository.save(product);
     }
 
     private void validate(Product product) {
 
         if (product.getName() == null
-                || product.getName().isBlank()
-                || product.getCategory() == null
-                || product.getCategory().isBlank()
-                || product.getUnit() == null
-                || product.getUnit().isBlank()) {
-
+                || product.getName().isBlank()) {
             throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Name, category and unit are required");
+                    HttpStatus.BAD_REQUEST, "Product name is required");
         }
 
-        Double wholesalePrice = product.getWholesalePrice();
+        if (product.getCategory() == null
+                || product.getCategory().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Category is required");
+        }
 
-        if (wholesalePrice == null
-                || !Double.isFinite(wholesalePrice)
-                || wholesalePrice <= 0) {
+        if (product.getUnit() == null
+                || product.getUnit().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Unit is required");
+        }
 
+        if (product.getWholesalePrice() == null
+                || !Double.isFinite(product.getWholesalePrice())
+                || product.getWholesalePrice() <= 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "A valid wholesale price is required");
+                    "Valid wholesale price is required");
         }
 
         if (product.getPrice() < 0
-                || product.getMinimumOrderQuantity() < 1
-                || product.getStockQuantity() < 0) {
+                || !Double.isFinite(product.getPrice())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Invalid price");
+        }
 
+        if (product.getMinimumOrderQuantity() < 1) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Invalid price, stock or minimum order quantity");
+                    "Minimum order quantity must be at least 1");
+        }
+
+        if (product.getStockQuantity() < 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Stock quantity cannot be negative");
+        }
+
+        if (product.getSupplyType() == null
+                || (!product.getSupplyType().equals("READY_STOCK")
+                && !product.getSupplyType().equals("MADE_TO_ORDER"))) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Invalid supply type");
         }
     }
 }

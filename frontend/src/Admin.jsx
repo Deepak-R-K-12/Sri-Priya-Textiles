@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 import axios from 'axios'
 
@@ -185,9 +186,14 @@ export default function Admin() {
       setError('')
       setMessage('Saving product...')
 
+      const payload = getProductPayload()
+
+      // Do not send stock quantity when editing.
+      delete payload.stockQuantity
+
       await axios.put(
         `${API}/products/${editing}`,
-        getProductPayload(),
+        payload,
         { headers }
       )
 
@@ -450,6 +456,7 @@ export default function Admin() {
                   setForm(emptyProduct)
                 }}
                 submitLabel="Save Changes"
+                isEditing
               />
             )}
 
@@ -484,8 +491,10 @@ export default function Admin() {
                           : 'Ready Stock'}
                       </td>
                       <td>
-  {product.available !== false ? 'Available' : 'Unavailable'}
-</td>
+                        {product.available !== false
+                          ? 'Available'
+                          : 'Unavailable'}
+                      </td>
                       <td>
                         <button
                           style={styles.editButton}
@@ -533,6 +542,7 @@ function ProductForm({
   onSubmit,
   onCancel,
   submitLabel,
+  isEditing = false,
 }) {
   return (
     <form onSubmit={onSubmit} style={styles.editCard}>
@@ -605,16 +615,27 @@ function ProductForm({
         required
       />
 
-      <label>Stock Quantity</label>
-      <input
-        style={styles.input}
-        type="number"
-        name="stockQuantity"
-        min="0"
-        value={form.stockQuantity}
-        onChange={updateField}
-        required
-      />
+      {isEditing ? (
+        <>
+          <label>Current Stock Quantity</label>
+          <p style={{ marginTop: 5, marginBottom: 12 }}>
+            {form.stockQuantity} (stock is not changed when editing product details)
+          </p>
+        </>
+      ) : (
+        <>
+          <label>Opening Stock Quantity</label>
+          <input
+            style={styles.input}
+            type="number"
+            name="stockQuantity"
+            min="0"
+            value={form.stockQuantity}
+            onChange={updateField}
+            required
+          />
+        </>
+      )}
 
       <label>Image URL</label>
       <input
@@ -645,15 +666,16 @@ function ProductForm({
         />
         Product active and visible in storefront
       </label>
+
       <label style={styles.checkboxLabel}>
-  <input
-    type="checkbox"
-    name="available"
-    checked={form.available}
-    onChange={updateField}
-  />
-  Product available for wholesale orders
-</label>
+        <input
+          type="checkbox"
+          name="available"
+          checked={form.available}
+          onChange={updateField}
+        />
+        Product available for wholesale orders
+      </label>
 
       <div style={styles.formActions}>
         <button style={styles.button} type="submit">
