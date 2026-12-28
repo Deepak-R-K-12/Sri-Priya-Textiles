@@ -742,16 +742,18 @@ function App() {
         </div>
       )}
 
-      <a
-        href={WHATSAPP_LINK}
-        className="whatsapp-float"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Contact Sri Priya Textiles on WhatsApp"
-      >
-        <span>WhatsApp Wholesale Enquiry</span>
-        <b>WA</b>
-      </a>
+            {!cartOpen && (
+        <a
+          href={WHATSAPP_LINK}
+          className="whatsapp-float"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Contact Sri Priya Textiles on WhatsApp"
+        >
+          <span>WhatsApp Wholesale Enquiry</span>
+          <b>WA</b>
+        </a>
+      )}
     </div>
   )
 }
