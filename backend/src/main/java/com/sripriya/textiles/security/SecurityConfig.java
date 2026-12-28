@@ -35,13 +35,13 @@ public class SecurityConfig {
     }
 
     @Bean
-public org.springframework.security.core.userdetails.UserDetailsService userDetailsService() {
-    return username -> {
-        throw new org.springframework.security.core.userdetails.UsernameNotFoundException(
-            "JWT authentication is used"
-        );
-    };
-}
+    public org.springframework.security.core.userdetails.UserDetailsService userDetailsService() {
+        return username -> {
+            throw new org.springframework.security.core.userdetails.UsernameNotFoundException(
+                "JWT authentication is used"
+            );
+        };
+    }
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
@@ -91,8 +91,8 @@ public org.springframework.security.core.userdetails.UserDetailsService userDeta
             )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .requestMatchers("/", "/error").permitAll()
                 .requestMatchers("/api/health").permitAll()
-                .requestMatchers("/", "/").permitAll()
                 .requestMatchers("/api/admin/login").permitAll()
                 .requestMatchers(
                     HttpMethod.GET,
