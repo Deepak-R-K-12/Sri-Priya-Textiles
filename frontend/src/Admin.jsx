@@ -1,7 +1,9 @@
+
 import { useState } from 'react'
 import axios from 'axios'
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api'
+
 const emptyProduct = {
   name: '',
   category: '',
@@ -48,6 +50,7 @@ export default function Admin() {
   const [showAddForm, setShowAddForm] = useState(false)
   const [statusChanges, setStatusChanges] = useState({})
   const [savingOrder, setSavingOrder] = useState(null)
+  const [deletingProduct, setDeletingProduct] = useState(null)
 
   const headers = { Authorization: `Bearer ${token}` }
 
@@ -186,7 +189,7 @@ export default function Admin() {
 
       const payload = getProductPayload()
 
-      // Do not send stock quantity when editing.
+      // Preserve existing stock when editing.
       delete payload.stockQuantity
 
       await axios.put(
@@ -242,6 +245,38 @@ export default function Admin() {
         err.response?.data?.message ||
         'Could not add product.'
       )
+    }
+  }
+
+  // Delete product using the existing backend soft-delete API.
+  async function deleteProduct(product) {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${product.name}"?`
+    )
+
+    if (!confirmed) return
+
+    try {
+      setError('')
+      setMessage('')
+      setDeletingProduct(product.id)
+
+      await axios.delete(
+        `${API}/products/${product.id}`,
+        { headers }
+      )
+
+      await loadData()
+
+      setMessage(`${product.name} deleted successfully!`)
+    } catch (err) {
+      console.error(err)
+      setError(
+        err.response?.data?.message ||
+        'Could not delete product.'
+      )
+    } finally {
+      setDeletingProduct(null)
     }
   }
 
@@ -494,12 +529,26 @@ export default function Admin() {
                           : 'Unavailable'}
                       </td>
                       <td>
-                        <button
-                          style={styles.editButton}
-                          onClick={() => startEdit(product)}
-                        >
-                          Edit
-                        </button>
+                        <div style={styles.actionButtons}>
+                          <button
+                            type="button"
+                            style={styles.editButton}
+                            onClick={() => startEdit(product)}
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            style={styles.deleteButton}
+                            disabled={deletingProduct === product.id}
+                            onClick={() => deleteProduct(product)}
+                          >
+                            {deletingProduct === product.id
+                              ? 'Deleting...'
+                              : 'Delete'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -902,6 +951,19 @@ const styles = {
     border: 0,
     borderRadius: 5,
     cursor: 'pointer',
+  },
+  deleteButton: {
+    padding: '7px 14px',
+    background: '#a83232',
+    color: 'white',
+    border: 0,
+    borderRadius: 5,
+    cursor: 'pointer',
+  },
+  actionButtons: {
+    display: 'flex',
+    gap: 8,
+    alignItems: 'center',
   },
   statusSelect: {
     padding: 8,
