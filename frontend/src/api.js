@@ -1,7 +1,8 @@
-
 import axios from 'axios'
 
-const API_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api'
+const API_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  'https://sri-priya-textiles-api.onrender.com/api'
 
 const api = axios.create({
   baseURL: API_URL,
@@ -12,7 +13,6 @@ const api = axios.create({
 
 export const getProducts = async () => {
   const response = await api.get('/products')
-  console.log('Products received:', response.data)
   return response.data
 }
 

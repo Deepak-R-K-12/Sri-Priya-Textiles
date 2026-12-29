@@ -2,7 +2,18 @@
 import { useState } from 'react'
 import axios from 'axios'
 
-const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api'
+const API = import.meta.env.VITE_API_BASE_URL || 'https://sri-priya-textiles-api.onrender.com/api'
+
+const categories = [
+  'Shirts and Dress Materials',
+  'Sarees',
+  'Lungis and Dhotis',
+  'Bedsheets and Towels',
+  'School Uniforms',
+  'Nighties',
+]
+
+const statuses = ['PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED']
 
 const emptyProduct = {
   name: '',
@@ -19,23 +30,440 @@ const emptyProduct = {
   supplyType: 'READY_STOCK',
 }
 
-const orderStatuses = [
-  'PENDING',
-  'CONFIRMED',
-  'COMPLETED',
-  'CANCELLED',
-]
+const money = value =>
+  `₹${Number(value || 0).toLocaleString('en-IN')}`
 
-const categories = [
-  'Shirts and Dress Materials',
-  'Sarees',
-  'Lungis and Dhotis',
-  'Bedsheets and Towels',
-  'School Uniforms',
-  'Nighties',
-]
+const getId = item => item?.id ?? item?._id
 
-export default function Admin() {
+const styles = `
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap');
+
+.admin-app {
+  min-height: 100vh;
+  background: #f6f5ef;
+  color: #263b32;
+  font-family: 'DM Sans', sans-serif;
+  display: flex;
+}
+.admin-sidebar {
+  width: 250px;
+  background: #15392e;
+  color: white;
+  padding: 30px 18px;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-height: 100vh;
+}
+.admin-brand {
+  padding: 0 12px 30px;
+  border-bottom: 1px solid rgba(255,255,255,.15);
+}
+.admin-brand h2 {
+  font-family: 'Playfair Display', serif;
+  font-size: 23px;
+  font-weight: 500;
+  margin: 0;
+}
+.admin-brand span {
+  color: #c9aa74;
+  font-size: 9px;
+  letter-spacing: 3px;
+  display: block;
+  margin-top: 6px;
+}
+.admin-label {
+  color: #aabbb0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  padding: 30px 12px 12px;
+}
+.admin-nav {
+  display: grid;
+  gap: 8px;
+}
+.admin-nav button {
+  border: 0;
+  border-radius: 5px;
+  padding: 14px 13px;
+  color: #d5e0d8;
+  background: transparent;
+  text-align: left;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+.admin-nav button:hover,
+.admin-nav button.active {
+  background: #315b49;
+  color: white;
+}
+.admin-sidebar-bottom {
+  margin-top: auto;
+  padding-top: 30px;
+}
+.admin-sidebar-bottom button {
+  width: 100%;
+  padding: 13px;
+  background: transparent;
+  border: 1px solid rgba(255,255,255,.3);
+  color: white;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.admin-main {
+  flex: 1;
+  min-width: 0;
+}
+.admin-topbar {
+  min-height: 82px;
+  background: #fffefa;
+  border-bottom: 1px solid #e8e3d9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 35px;
+  gap: 15px;
+}
+.admin-topbar h1 {
+  font-family: 'Playfair Display', serif;
+  font-weight: 500;
+  font-size: 26px;
+  margin: 0;
+  color: #173c30;
+}
+.admin-topbar p {
+  margin: 5px 0 0;
+  font-size: 11px;
+  color: #81877f;
+}
+.admin-refresh {
+  background: #173c30;
+  border: 0;
+  color: white;
+  padding: 12px 18px;
+  cursor: pointer;
+  font-weight: 700;
+  border-radius: 3px;
+}
+.admin-content {
+  padding: 32px;
+  max-width: 1500px;
+  margin: auto;
+}
+.admin-welcome {
+  background: linear-gradient(110deg,#173c30,#315b49);
+  color: white;
+  padding: 30px;
+  border-radius: 6px;
+  margin-bottom: 25px;
+}
+.admin-welcome small {
+  color: #d6bd91;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  font-size: 10px;
+}
+.admin-welcome h2 {
+  font-family: 'Playfair Display',serif;
+  font-size: 29px;
+  font-weight: 500;
+  margin: 12px 0 5px;
+}
+.admin-welcome p {
+  font-size: 12px;
+  color: #dce5dd;
+  margin: 0;
+}
+.admin-stats {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 18px;
+  margin-bottom: 28px;
+}
+.admin-stat {
+  background: #fffefa;
+  padding: 23px;
+  border: 1px solid #e8e3d9;
+  border-radius: 5px;
+}
+.admin-stat span {
+  color: #81877f;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.admin-stat strong {
+  display: block;
+  color: #173c30;
+  font-family: 'Playfair Display',serif;
+  font-size: 34px;
+  margin-top: 12px;
+}
+.admin-panel {
+  background: #fffefa;
+  border: 1px solid #e8e3d9;
+  border-radius: 5px;
+  margin-bottom: 25px;
+  overflow: hidden;
+}
+.admin-panel-header {
+  padding: 20px 23px;
+  border-bottom: 1px solid #e8e3d9;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.admin-panel-header h3 {
+  font-family: 'Playfair Display',serif;
+  font-weight: 500;
+  font-size: 21px;
+  color: #173c30;
+  margin: 0;
+}
+.admin-panel-body {
+  padding: 22px;
+}
+.admin-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 720px;
+}
+.admin-table th {
+  text-align: left;
+  padding: 14px 13px;
+  color: #777f77;
+  background: #f8f6f0;
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.admin-table td {
+  padding: 15px 13px;
+  border-bottom: 1px solid #eeeae1;
+  font-size: 12px;
+  vertical-align: middle;
+}
+.admin-table tr:last-child td {
+  border-bottom: 0;
+}
+.admin-table strong {
+  color: #173c30;
+}
+.admin-btn {
+  border: 0;
+  padding: 10px 14px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+.admin-btn-primary {
+  background: #173c30;
+  color: white;
+}
+.admin-btn-primary:hover {
+  background: #315b49;
+}
+.admin-btn-gold {
+  background: #c5a36a;
+  color: #173c30;
+}
+.admin-btn-danger {
+  background: #f8e8e5;
+  color: #a43d34;
+}
+.admin-btn-light {
+  background: #f0eee7;
+  color: #394b40;
+}
+.admin-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 15px;
+}
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.admin-field.full {
+  grid-column: 1/-1;
+}
+.admin-field label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #536157;
+}
+.admin-field input,
+.admin-field select,
+.admin-field textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #e2ded4;
+  border-radius: 3px;
+  background: white;
+  color: #263b32;
+  outline: none;
+  font-size: 12px;
+}
+.admin-field input:focus,
+.admin-field select:focus,
+.admin-field textarea:focus {
+  border-color: #c5a36a;
+}
+.admin-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  margin-top: 18px;
+}
+.admin-checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.admin-message {
+  padding: 12px 15px;
+  margin-bottom: 18px;
+  border-radius: 4px;
+  background: #e9f3eb;
+  color: #28613c;
+  font-size: 12px;
+}
+.admin-error {
+  padding: 12px 15px;
+  margin-bottom: 18px;
+  border-radius: 4px;
+  background: #faeae7;
+  color: #a43d34;
+  font-size: 12px;
+}
+.admin-pill {
+  display: inline-block;
+  padding: 6px 9px;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 800;
+  background: #eee;
+  color: #555;
+}
+.admin-pill.PENDING { background: #fff0d8; color: #94651e; }
+.admin-pill.CONFIRMED { background: #e6effb; color: #315e94; }
+.admin-pill.COMPLETED { background: #e3f2e7; color: #28613c; }
+.admin-pill.CANCELLED { background: #f8e6e3; color: #a43d34; }
+.admin-login-page {
+  min-height: 100vh;
+  background: linear-gradient(135deg,#102b23,#315b49);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  font-family: 'DM Sans',sans-serif;
+}
+.admin-login-card {
+  background: #fffefa;
+  width: min(420px,100%);
+  padding: 42px;
+  border-radius: 5px;
+  box-shadow: 0 25px 80px rgba(0,0,0,.2);
+}
+.admin-login-card h1 {
+  font-family: 'Playfair Display',serif;
+  color: #173c30;
+  font-size: 31px;
+  font-weight: 500;
+  margin: 0 0 7px;
+}
+.admin-login-card > p {
+  color: #858a82;
+  font-size: 12px;
+  margin-bottom: 28px;
+}
+.admin-login-card .admin-field {
+  margin-bottom: 16px;
+}
+.admin-login-card button {
+  width: 100%;
+  padding: 14px;
+  background: #173c30;
+  color: white;
+  border: 0;
+  font-weight: 800;
+  cursor: pointer;
+  margin-top: 10px;
+}
+.admin-login-logo {
+  width: 52px;
+  height: 52px;
+  border: 1px solid #c5a36a;
+  display: grid;
+  place-items: center;
+  color: #173c30;
+  font-family: 'Playfair Display',serif;
+  font-size: 25px;
+  margin-bottom: 23px;
+}
+.admin-empty {
+  text-align: center;
+  padding: 35px;
+  color: #858a82;
+  font-size: 13px;
+}
+.admin-order-select {
+  padding: 8px;
+  border: 1px solid #e2ded4;
+  background: white;
+  border-radius: 3px;
+  font-size: 11px;
+}
+@media(max-width:900px) {
+  .admin-sidebar { width: 205px; }
+  .admin-content { padding: 22px; }
+}
+@media(max-width:650px) {
+  .admin-app { display: block; }
+  .admin-sidebar {
+    width: 100%;
+    min-height: auto;
+    padding: 15px;
+  }
+  .admin-brand { padding: 5px 8px 15px; }
+  .admin-label { padding: 15px 8px 8px; }
+  .admin-nav {
+    display: flex;
+    overflow-x: auto;
+  }
+  .admin-nav button { white-space: nowrap; }
+  .admin-sidebar-bottom { padding-top: 12px; }
+  .admin-sidebar-bottom button { padding: 9px; }
+  .admin-topbar { padding: 15px; }
+  .admin-topbar h1 { font-size: 21px; }
+  .admin-content { padding: 14px; }
+  .admin-stats { grid-template-columns: 1fr; gap: 10px; }
+  .admin-stat { padding: 17px; }
+  .admin-stat strong { font-size: 27px; }
+  .admin-form-grid { grid-template-columns: 1fr; }
+  .admin-field.full { grid-column: auto; }
+  .admin-panel-body { padding: 14px; }
+  .admin-welcome { padding: 22px; }
+  .admin-panel-header { padding: 16px; }
+}
+`
+
+function Admin() {
   const [username, setUsername] = useState('admin')
   const [password, setPassword] = useState('')
   const [token, setToken] = useState('')
@@ -52,24 +480,36 @@ export default function Admin() {
   const [savingOrder, setSavingOrder] = useState(null)
   const [deletingProduct, setDeletingProduct] = useState(null)
 
-  const headers = { Authorization: `Bearer ${token}` }
-
-  async function loadData(authToken = token) {
-    const authHeaders = {
-      Authorization: `Bearer ${authToken}`,
-    }
-
-    const [orderResponse, productResponse] = await Promise.all([
-      axios.get(`${API}/orders`, { headers: authHeaders }),
-      axios.get(`${API}/products`, { headers: authHeaders }),
-    ])
-
-    setOrders(orderResponse.data)
-    setProducts(productResponse.data)
-    setStatusChanges({})
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
   }
 
-  async function login(event) {
+  const loadData = async (authToken = token) => {
+    setLoading(true)
+    setError('')
+    try {
+      const authHeaders = {
+        Authorization: `Bearer ${authToken}`,
+        'Content-Type': 'application/json',
+      }
+
+      const [ordersResponse, productsResponse] = await Promise.all([
+        axios.get(`${API}/orders`, { headers: authHeaders }),
+        axios.get(`${API}/products`, { headers: authHeaders }),
+      ])
+
+      setOrders(Array.isArray(ordersResponse.data) ? ordersResponse.data : [])
+      setProducts(Array.isArray(productsResponse.data) ? productsResponse.data : [])
+      setStatusChanges({})
+    } catch (err) {
+      setError(err.response?.data?.message || 'Unable to load dashboard data.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const login = async event => {
     event.preventDefault()
     setError('')
     setLoading(true)
@@ -80,901 +520,660 @@ export default function Admin() {
         password,
       })
 
-      const adminToken = response.data.token
-      setToken(adminToken)
-      setPassword('')
+      const authToken = response.data.token
+      if (!authToken) throw new Error('Login response did not contain a token.')
 
-      await loadData(adminToken)
+      setToken(authToken)
+      setPassword('')
+      await loadData(authToken)
       setPage('dashboard')
     } catch (err) {
-      console.error(err)
-      setError(
-        err.response?.data?.message ||
-        err.message ||
-        'Unable to log in or load dashboard.'
-      )
+      setError(err.response?.data?.message || err.message || 'Login failed.')
     } finally {
       setLoading(false)
     }
   }
 
-  async function refreshData() {
-    try {
-      setError('')
-      await loadData()
-      setMessage('Dashboard refreshed successfully.')
-    } catch (err) {
-      console.error(err)
-      setError('Could not load dashboard data.')
-    }
-  }
+  const refreshData = () => loadData()
 
-  function logout() {
+  const logout = () => {
     setToken('')
     setOrders([])
     setProducts([])
     setPage('dashboard')
-    setEditing(null)
-    setShowAddForm(false)
-    setMessage('')
     setError('')
-    setStatusChanges({})
+    setMessage('')
+    setForm(emptyProduct)
   }
 
-  function startEdit(product) {
-    setEditing(product.id)
-    setShowAddForm(false)
-
-    const currentWholesalePrice =
-      product.wholesalePrice ?? product.price ?? 0
-
+  const startEdit = product => {
+    setEditing(getId(product))
     setForm({
-      name: product.name || '',
-      category: product.category || '',
-      description: product.description || '',
-      price: currentWholesalePrice,
-      wholesalePrice: currentWholesalePrice,
-      unit: product.unit || 'piece',
-      minimumOrderQuantity: product.minimumOrderQuantity || 1,
-      stockQuantity: product.stockQuantity ?? 0,
-      imageUrl: product.imageUrl || '',
-      active: product.active,
-      available: product.available ?? true,
-      supplyType: product.supplyType || 'READY_STOCK',
+      ...emptyProduct,
+      ...product,
+      wholesalePrice: product.wholesalePrice ?? product.price ?? 0,
     })
-
+    setShowAddForm(true)
     setError('')
     setMessage('')
   }
 
-  function updateField(event) {
+  const updateField = event => {
     const { name, value, type, checked } = event.target
-
-    setForm(current => ({
-      ...current,
+    setForm(previous => ({
+      ...previous,
       [name]: type === 'checkbox'
         ? checked
-        : [
-            'price',
-            'wholesalePrice',
-            'stockQuantity',
-            'minimumOrderQuantity',
-          ].includes(name)
+        : ['price', 'wholesalePrice', 'minimumOrderQuantity', 'stockQuantity'].includes(name)
           ? Number(value)
           : value,
     }))
   }
 
-  function getProductPayload() {
-    return {
-      ...form,
-      price: Number(form.wholesalePrice),
-      wholesalePrice: Number(form.wholesalePrice),
-      minimumOrderQuantity: Number(form.minimumOrderQuantity),
-      stockQuantity: Number(form.stockQuantity),
-    }
-  }
+  const getProductPayload = () => ({
+    ...form,
+    price: Number(form.wholesalePrice),
+    wholesalePrice: Number(form.wholesalePrice),
+    minimumOrderQuantity: Number(form.minimumOrderQuantity),
+    stockQuantity: Number(form.stockQuantity),
+  })
 
-  async function saveProduct(event) {
+  const saveProduct = async event => {
     event.preventDefault()
+    setError('')
+    setMessage('')
 
     if (Number(form.wholesalePrice) <= 0) {
-      setError('Please enter a valid wholesale price.')
+      setError('Enter a valid wholesale price.')
       return
     }
 
     try {
-      setError('')
-      setMessage('Saving product...')
-
       const payload = getProductPayload()
-
-      // Preserve existing stock when editing.
       delete payload.stockQuantity
 
-      await axios.put(
-        `${API}/products/${editing}`,
-        payload,
-        { headers }
-      )
+      await axios.put(`${API}/products/${editing}`, payload, { headers })
 
+      setMessage('Product updated successfully.')
       setEditing(null)
+      setShowAddForm(false)
       setForm(emptyProduct)
-
       await loadData()
-
-      setMessage('Product updated successfully!')
     } catch (err) {
-      console.error(err)
-      setMessage('')
-      setError(
-        err.response?.data?.message ||
-        'Could not update product.'
-      )
+      setError(err.response?.data?.message || 'Unable to update product.')
     }
   }
 
-  async function addProduct(event) {
+  const addProduct = async event => {
     event.preventDefault()
+    setError('')
+    setMessage('')
+
+    if (!form.name.trim()) {
+      setError('Enter a product name.')
+      return
+    }
 
     if (Number(form.wholesalePrice) <= 0) {
-      setError('Please enter a valid wholesale price.')
+      setError('Enter a valid wholesale price.')
       return
     }
 
     try {
-      setError('')
-      setMessage('Adding product...')
+      await axios.post(`${API}/products`, getProductPayload(), { headers })
 
-      await axios.post(
-        `${API}/products`,
-        getProductPayload(),
-        { headers }
-      )
-
-      setForm(emptyProduct)
+      setMessage('Product added successfully.')
       setShowAddForm(false)
-
+      setEditing(null)
+      setForm(emptyProduct)
       await loadData()
-
-      setMessage('New product added successfully!')
     } catch (err) {
-      console.error(err)
-      setMessage('')
-      setError(
-        err.response?.data?.message ||
-        'Could not add product.'
-      )
+      setError(err.response?.data?.message || 'Unable to add product.')
     }
   }
 
-  // Delete product using the existing backend soft-delete API.
-  async function deleteProduct(product) {
-    const confirmed = window.confirm(
-      `Are you sure you want to delete "${product.name}"?`
-    )
+  const deleteProduct = async product => {
+    if (!window.confirm(`Delete "${product.name}" from the catalogue?`)) return
 
-    if (!confirmed) return
+    setDeletingProduct(getId(product))
+    setError('')
+    setMessage('')
 
     try {
-      setError('')
-      setMessage('')
-      setDeletingProduct(product.id)
-
-      await axios.delete(
-        `${API}/products/${product.id}`,
-        { headers }
-      )
-
+      await axios.delete(`${API}/products/${getId(product)}`, { headers })
+      setMessage('Product deleted successfully.')
       await loadData()
-
-      setMessage(`${product.name} deleted successfully!`)
     } catch (err) {
-      console.error(err)
-      setError(
-        err.response?.data?.message ||
-        'Could not delete product.'
-      )
+      setError(err.response?.data?.message || 'Unable to delete product.')
     } finally {
       setDeletingProduct(null)
     }
   }
 
-  function changeOrderStatus(orderId, status) {
-    setStatusChanges(current => ({
-      ...current,
-      [orderId]: status,
-    }))
-  }
+  const updateOrderStatus = async order => {
+    const orderId = getId(order)
+    const newStatus = statusChanges[orderId] || order.status
 
-  async function saveOrderStatus(orderId, currentStatus) {
-    const newStatus = statusChanges[orderId] || currentStatus
-
-    if (newStatus === currentStatus) {
-      setMessage('No status change selected.')
-      return
-    }
+    setSavingOrder(orderId)
+    setError('')
+    setMessage('')
 
     try {
-      setError('')
-      setMessage('')
-      setSavingOrder(orderId)
-
       await axios.patch(
         `${API}/orders/${orderId}/status`,
         { status: newStatus },
-        { headers }
+        { headers },
       )
-
+      setMessage('Order status updated successfully.')
       await loadData()
-      setMessage(`Order status updated to ${newStatus}.`)
     } catch (err) {
-      console.error(err)
-      setError(
-        err.response?.data?.message ||
-        'Could not update order status.'
-      )
+      setError(err.response?.data?.message || 'Unable to update order status.')
     } finally {
       setSavingOrder(null)
     }
   }
 
-  if (!token) {
-    return (
-      <div style={styles.loginPage}>
-        <form onSubmit={login} style={styles.loginCard}>
-          <h1 style={styles.brand}>SRI PRIYA TEXTILES</h1>
-          <p style={styles.subtitle}>Administrator Login</p>
-
-          <label>Username</label>
-          <input
-            style={styles.input}
-            value={username}
-            onChange={e => setUsername(e.target.value)}
-            required
-          />
-
-          <label>Password</label>
-          <input
-            style={styles.input}
-            type="password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            required
-          />
-
-          {error && <p style={styles.error}>{error}</p>}
-
-          <button
-            type="submit"
-            style={styles.button}
-            disabled={loading}
-          >
-            {loading ? 'Logging in...' : 'Login'}
-          </button>
-        </form>
-      </div>
-    )
+  const openAddForm = () => {
+    setEditing(null)
+    setForm(emptyProduct)
+    setShowAddForm(true)
+    setError('')
+    setMessage('')
   }
 
-  return (
-    <div style={styles.layout}>
-      <aside style={styles.sidebar}>
-        <h2>SRI PRIYA</h2>
-        <p>ADMIN PANEL</p>
+  const closeForm = () => {
+    setEditing(null)
+    setShowAddForm(false)
+    setForm(emptyProduct)
+  }
 
-        {['dashboard', 'products', 'orders'].map(item => (
-          <button
-            key={item}
-            onClick={() => {
-              setPage(item)
-              setEditing(null)
-              setShowAddForm(false)
-              setError('')
-              setMessage('')
-            }}
-            style={{
-              ...styles.navButton,
-              background: page === item ? '#b99553' : 'transparent',
-            }}
-          >
-            {item.toUpperCase()}
-          </button>
-        ))}
+  const pendingOrders = orders.filter(order => order.status === 'PENDING').length
 
-        <button onClick={logout} style={styles.logout}>
-          Logout
+  const renderProductForm = () => (
+    <div className="admin-panel">
+      <div className="admin-panel-header">
+        <h3>{editing ? 'Edit Product' : 'Add New Product'}</h3>
+        <button className="admin-btn admin-btn-light" type="button" onClick={closeForm}>
+          Close
         </button>
-      </aside>
+      </div>
 
-      <main style={styles.main}>
-        <div style={styles.topbar}>
-          <div>
-            <h1>
-              {page === 'dashboard'
-                ? 'Dashboard'
-                : page === 'products'
-                  ? 'Products'
-                  : 'Customer Orders'}
-            </h1>
-            <p>Welcome, Administrator</p>
+      <div className="admin-panel-body">
+        <form onSubmit={editing ? saveProduct : addProduct}>
+          <div className="admin-form-grid">
+            <div className="admin-field">
+              <label>Product Name *</label>
+              <input name="name" value={form.name} onChange={updateField} required />
+            </div>
+
+            <div className="admin-field">
+              <label>Category *</label>
+              <select name="category" value={form.category} onChange={updateField} required>
+                <option value="">Select category</option>
+                {categories.map(category => (
+                  <option key={category} value={category}>{category}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="admin-field">
+              <label>Wholesale Price (₹) *</label>
+              <input
+                type="number"
+                min="1"
+                name="wholesalePrice"
+                value={form.wholesalePrice}
+                onChange={updateField}
+                required
+              />
+            </div>
+
+            <div className="admin-field">
+              <label>Unit</label>
+              <select name="unit" value={form.unit} onChange={updateField}>
+                <option value="piece">Piece</option>
+                <option value="meter">Meter</option>
+                <option value="set">Set</option>
+                <option value="pack">Pack</option>
+                <option value="dozen">Dozen</option>
+              </select>
+            </div>
+
+            <div className="admin-field">
+              <label>Minimum Order Quantity *</label>
+              <input
+                type="number"
+                min="1"
+                name="minimumOrderQuantity"
+                value={form.minimumOrderQuantity}
+                onChange={updateField}
+                required
+              />
+            </div>
+
+            <div className="admin-field">
+              <label>Stock Quantity</label>
+              <input
+                type="number"
+                min="0"
+                name="stockQuantity"
+                value={form.stockQuantity}
+                onChange={updateField}
+              />
+            </div>
+
+            <div className="admin-field">
+              <label>Supply Type</label>
+              <select name="supplyType" value={form.supplyType} onChange={updateField}>
+                <option value="READY_STOCK">Ready Stock</option>
+                <option value="MADE_TO_ORDER">Made to Order</option>
+              </select>
+            </div>
+
+            <div className="admin-field">
+              <label>Image URL</label>
+              <input
+                name="imageUrl"
+                value={form.imageUrl || ''}
+                onChange={updateField}
+                placeholder="https://..."
+              />
+            </div>
+
+            <div className="admin-field full">
+              <label>Description</label>
+              <textarea
+                name="description"
+                rows="4"
+                value={form.description || ''}
+                onChange={updateField}
+              />
+            </div>
           </div>
 
-          <button
-            style={styles.refresh}
-            onClick={refreshData}
-          >
-            Refresh
+          <div className="admin-checks">
+            <label>
+              <input
+                type="checkbox"
+                name="active"
+                checked={Boolean(form.active)}
+                onChange={updateField}
+              />
+              Active product
+            </label>
+
+            <label>
+              <input
+                type="checkbox"
+                name="available"
+                checked={Boolean(form.available)}
+                onChange={updateField}
+              />
+              Available for orders
+            </label>
+          </div>
+
+          <div className="admin-actions" style={{ marginTop: 22 }}>
+            <button className="admin-btn admin-btn-primary" type="submit">
+              {editing ? 'Save Changes' : 'Add Product'}
+            </button>
+            <button className="admin-btn admin-btn-light" type="button" onClick={closeForm}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+
+  const renderDashboard = () => (
+    <>
+      <div className="admin-welcome">
+        <small>Sri Priya Textiles · Administration</small>
+        <h2>Welcome to your showroom dashboard</h2>
+        <p>Manage your wholesale catalogue and customer orders in one place.</p>
+      </div>
+
+      <div className="admin-stats">
+        <div className="admin-stat">
+          <span>Total Products</span>
+          <strong>{products.length}</strong>
+        </div>
+        <div className="admin-stat">
+          <span>Total Orders</span>
+          <strong>{orders.length}</strong>
+        </div>
+        <div className="admin-stat">
+          <span>Pending Orders</span>
+          <strong>{pendingOrders}</strong>
+        </div>
+      </div>
+
+      <div className="admin-panel">
+        <div className="admin-panel-header">
+          <h3>Recent Orders</h3>
+          <button className="admin-btn admin-btn-light" onClick={() => setPage('orders')}>
+            View All Orders
           </button>
         </div>
 
-        {error && <p style={styles.error}>{error}</p>}
-        {message && <p style={styles.success}>{message}</p>}
-
-        {page === 'dashboard' && (
-          <>
-            <div style={styles.stats}>
-              <div style={styles.statCard}>
-                <h3>Total Products</h3>
-                <h1>{products.length}</h1>
-              </div>
-
-              <div style={styles.statCard}>
-                <h3>Total Orders</h3>
-                <h1>{orders.length}</h1>
-              </div>
-
-              <div style={styles.statCard}>
-                <h3>Pending Orders</h3>
-                <h1>
-                  {orders.filter(o => o.status === 'PENDING').length}
-                </h1>
-              </div>
-            </div>
-
-            <h2>Recent Orders</h2>
-
-            <OrderTable
-              orders={orders.slice(0, 5)}
-              statusChanges={statusChanges}
-              changeOrderStatus={changeOrderStatus}
-              saveOrderStatus={saveOrderStatus}
-              savingOrder={savingOrder}
-            />
-          </>
-        )}
-
-        {page === 'products' && (
-          <>
-            <div style={styles.topbar}>
-              <h2>Product Inventory</h2>
-
-              <button
-                type="button"
-                style={styles.button}
-                onClick={() => {
-                  setForm(emptyProduct)
-                  setEditing(null)
-                  setShowAddForm(true)
-                  setError('')
-                  setMessage('')
-                }}
-              >
-                + Add New Product
-              </button>
-            </div>
-
-            {showAddForm && (
-              <ProductForm
-                title="Add New Product"
-                form={form}
-                updateField={updateField}
-                onSubmit={addProduct}
-                onCancel={() => {
-                  setShowAddForm(false)
-                  setForm(emptyProduct)
-                }}
-                submitLabel="Add Product"
-              />
-            )}
-
-            {editing && (
-              <ProductForm
-                title="Edit Product"
-                form={form}
-                updateField={updateField}
-                onSubmit={saveProduct}
-                onCancel={() => {
-                  setEditing(null)
-                  setForm(emptyProduct)
-                }}
-                submitLabel="Save Changes"
-                isEditing
-              />
-            )}
-
-            <div style={styles.tableWrap}>
-              <table style={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Category</th>
-                    <th>Wholesale Price</th>
-                    <th>MOQ</th>
-                    <th>Stock</th>
-                    <th>Supply</th>
-                    <th>Availability</th>
-                    <th>Action</th>
+        {orders.length === 0 ? (
+          <div className="admin-empty">No orders received yet.</div>
+        ) : (
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Customer</th>
+                  <th>Phone</th>
+                  <th>Total</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.slice(0, 5).map(order => (
+                  <tr key={getId(order)}>
+                    <td><strong>{String(getId(order)).slice(-8)}</strong></td>
+                    <td>{order.customerName || 'Customer'}</td>
+                    <td>{order.customerPhone || '-'}</td>
+                    <td>{money(order.totalAmount ?? order.total)}</td>
+                    <td>
+                      <span className={`admin-pill ${order.status}`}>
+                        {order.status || 'PENDING'}
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-
-                <tbody>
-                  {products.map(product => (
-                    <tr key={product.id}>
-                      <td>{product.name}</td>
-                      <td>{product.category}</td>
-                      <td>
-                        ₹{product.wholesalePrice ?? product.price}
-                      </td>
-                      <td>{product.minimumOrderQuantity}</td>
-                      <td>{product.stockQuantity}</td>
-                      <td>
-                        {product.supplyType === 'MADE_TO_ORDER'
-                          ? 'Made to Order'
-                          : 'Ready Stock'}
-                      </td>
-                      <td>
-                        {product.available !== false
-                          ? 'Available'
-                          : 'Unavailable'}
-                      </td>
-                      <td>
-                        <div style={styles.actionButtons}>
-                          <button
-                            type="button"
-                            style={styles.editButton}
-                            onClick={() => startEdit(product)}
-                          >
-                            Edit
-                          </button>
-
-                          <button
-                            type="button"
-                            style={styles.deleteButton}
-                            disabled={deletingProduct === product.id}
-                            onClick={() => deleteProduct(product)}
-                          >
-                            {deletingProduct === product.id
-                              ? 'Deleting...'
-                              : 'Delete'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-
-                  {products.length === 0 && (
-                    <tr>
-                      <td colSpan="8">No products found.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-
-        {page === 'orders' && (
-          <>
-            <h2>All Customer Orders</h2>
-
-            <OrderTable
-              orders={orders}
-              statusChanges={statusChanges}
-              changeOrderStatus={changeOrderStatus}
-              saveOrderStatus={saveOrderStatus}
-              savingOrder={savingOrder}
-            />
-          </>
-        )}
-      </main>
-    </div>
-  )
-}
-
-function ProductForm({
-  title,
-  form,
-  updateField,
-  onSubmit,
-  onCancel,
-  submitLabel,
-  isEditing = false,
-}) {
-  return (
-    <form onSubmit={onSubmit} style={styles.editCard}>
-      <h2>{title}</h2>
-
-      <label>Product Name</label>
-      <input
-        style={styles.input}
-        name="name"
-        value={form.name}
-        onChange={updateField}
-        required
-      />
-
-      <label>Category</label>
-      <select
-        style={styles.input}
-        name="category"
-        value={form.category}
-        onChange={updateField}
-        required
-      >
-        <option value="">Select Category</option>
-        {categories.map(category => (
-          <option key={category} value={category}>
-            {category}
-          </option>
-        ))}
-      </select>
-
-      <label>Description</label>
-      <textarea
-        style={styles.input}
-        name="description"
-        value={form.description}
-        onChange={updateField}
-        rows="3"
-      />
-
-      <label>Wholesale Price (₹ per {form.unit || 'unit'})</label>
-      <input
-        style={styles.input}
-        type="number"
-        name="wholesalePrice"
-        min="0.01"
-        step="0.01"
-        value={form.wholesalePrice}
-        onChange={updateField}
-        required
-      />
-
-      <label>Unit</label>
-      <input
-        style={styles.input}
-        name="unit"
-        value={form.unit}
-        onChange={updateField}
-        placeholder="piece, set, dozen..."
-        required
-      />
-
-      <label>Minimum Order Quantity (MOQ)</label>
-      <input
-        style={styles.input}
-        type="number"
-        name="minimumOrderQuantity"
-        min="1"
-        value={form.minimumOrderQuantity}
-        onChange={updateField}
-        required
-      />
-
-      {isEditing ? (
-        <>
-          <label>Current Stock Quantity</label>
-          <p style={{ marginTop: 5, marginBottom: 12 }}>
-            {form.stockQuantity} (stock is not changed when editing product details)
-          </p>
-        </>
-      ) : (
-        <>
-          <label>Opening Stock Quantity</label>
-          <input
-            style={styles.input}
-            type="number"
-            name="stockQuantity"
-            min="0"
-            value={form.stockQuantity}
-            onChange={updateField}
-            required
-          />
-        </>
-      )}
-
-      <label>Image URL</label>
-      <input
-        style={styles.input}
-        name="imageUrl"
-        value={form.imageUrl}
-        onChange={updateField}
-        placeholder="/images/product.jpeg"
-      />
-
-      <label>Supply Type</label>
-      <select
-        style={styles.input}
-        name="supplyType"
-        value={form.supplyType}
-        onChange={updateField}
-      >
-        <option value="READY_STOCK">Ready Stock</option>
-        <option value="MADE_TO_ORDER">Made to Order</option>
-      </select>
-
-      <label style={styles.checkboxLabel}>
-        <input
-          type="checkbox"
-          name="active"
-          checked={form.active}
-          onChange={updateField}
-        />
-        Product active and visible in storefront
-      </label>
-
-      <label style={styles.checkboxLabel}>
-        <input
-          type="checkbox"
-          name="available"
-          checked={form.available}
-          onChange={updateField}
-        />
-        Product available for wholesale orders
-      </label>
-
-      <div style={styles.formActions}>
-        <button style={styles.button} type="submit">
-          {submitLabel}
-        </button>
-
-        <button
-          style={styles.cancel}
-          type="button"
-          onClick={onCancel}
-        >
-          Cancel
-        </button>
       </div>
-    </form>
+    </>
   )
-}
 
-function OrderTable({
-  orders,
-  statusChanges,
-  changeOrderStatus,
-  saveOrderStatus,
-  savingOrder,
-}) {
-  return (
-    <div style={styles.tableWrap}>
-      <table style={styles.table}>
-        <thead>
-          <tr>
-            <th>Order ID</th>
-            <th>Customer</th>
-            <th>Phone</th>
-            <th>Amount</th>
-            <th>Current Status</th>
-            <th>Change Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
+  const renderProducts = () => (
+    <>
+      <div className="admin-panel">
+        <div className="admin-panel-header">
+          <h3>Wholesale Product Catalogue</h3>
+          <button className="admin-btn admin-btn-gold" onClick={openAddForm}>
+            + Add Product
+          </button>
+        </div>
 
-        <tbody>
-          {orders.map(order => (
-            <tr key={order.id}>
-              <td>{order.id}</td>
-              <td>{order.customerName}</td>
-              <td>{order.customerPhone}</td>
-              <td>₹{order.totalAmount}</td>
-              <td>{order.status}</td>
-              <td>
-                <select
-                  style={styles.statusSelect}
-                  value={statusChanges[order.id] ?? order.status}
-                  onChange={e =>
-                    changeOrderStatus(order.id, e.target.value)
-                  }
-                >
-                  {orderStatuses.map(status => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
-              </td>
-              <td>
-                <button
-                  style={styles.editButton}
-                  disabled={savingOrder === order.id}
-                  onClick={() =>
-                    saveOrderStatus(order.id, order.status)
-                  }
-                >
-                  {savingOrder === order.id ? 'Saving...' : 'Save'}
-                </button>
-              </td>
-            </tr>
-          ))}
+        {showAddForm && renderProductForm()}
 
-          {orders.length === 0 && (
-            <tr>
-              <td colSpan="7">No orders found.</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+        {products.length === 0 ? (
+          <div className="admin-empty">No products found.</div>
+        ) : (
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Category</th>
+                  <th>Wholesale Price</th>
+                  <th>MOQ</th>
+                  <th>Stock</th>
+                  <th>Supply</th>
+                  <th>Availability</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.map(product => (
+                  <tr key={getId(product)}>
+                    <td>
+                      <strong>{product.name}</strong>
+                      <div style={{ color: '#858a82', fontSize: 10, marginTop: 4 }}>
+                        {product.unit || 'piece'}
+                      </div>
+                    </td>
+                    <td>{product.category}</td>
+                    <td><strong>{money(product.wholesalePrice ?? product.price)}</strong></td>
+                    <td>{product.minimumOrderQuantity || 1}</td>
+                    <td>{product.stockQuantity ?? 0}</td>
+                    <td>{product.supplyType || 'READY_STOCK'}</td>
+                    <td>
+                      <span className={`admin-pill ${product.available && product.active ? 'COMPLETED' : 'CANCELLED'}`}>
+                        {product.available && product.active ? 'Available' : 'Unavailable'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="admin-actions">
+                        <button
+                          className="admin-btn admin-btn-light"
+                          onClick={() => startEdit(product)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="admin-btn admin-btn-danger"
+                          disabled={deletingProduct === getId(product)}
+                          onClick={() => deleteProduct(product)}
+                        >
+                          {deletingProduct === getId(product) ? 'Deleting...' : 'Delete'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  )
+
+  const renderOrders = () => (
+    <div className="admin-panel">
+      <div className="admin-panel-header">
+        <h3>Wholesale Customer Orders</h3>
+        <span style={{ fontSize: 11, color: '#858a82' }}>
+          {orders.length} orders
+        </span>
+      </div>
+
+      {orders.length === 0 ? (
+        <div className="admin-empty">No customer orders found.</div>
+      ) : (
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Customer Details</th>
+                <th>Delivery Address</th>
+                <th>Items</th>
+                <th>Total</th>
+                <th>Order Status</th>
+                <th>Update</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map(order => {
+                const orderId = getId(order)
+                const currentStatus = statusChanges[orderId] || order.status || 'PENDING'
+
+                return (
+                  <tr key={orderId}>
+                    <td><strong>{String(orderId).slice(-8)}</strong></td>
+                    <td>
+                      <strong>{order.customerName || 'Customer'}</strong>
+                      <div style={{ color: '#858a82', marginTop: 5 }}>
+                        {order.customerPhone || '-'}
+                      </div>
+                    </td>
+                    <td style={{ maxWidth: 180 }}>
+                      {order.customerAddress || '-'}
+                    </td>
+                    <td>
+                      {Array.isArray(order.items)
+                        ? order.items.map((item, index) => (
+                            <div key={index} style={{ marginBottom: 5 }}>
+                              {item.productName || item.name || item.product?.name || 'Product'}
+                              {' × '}
+                              {item.quantity}
+                            </div>
+                          ))
+                        : '-'}
+                    </td>
+                    <td>
+                      <strong>{money(order.totalAmount ?? order.total)}</strong>
+                    </td>
+                    <td>
+                      <span className={`admin-pill ${order.status}`}>
+                        {order.status || 'PENDING'}
+                      </span>
+                    </td>
+                    <td>
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        <select
+                          className="admin-order-select"
+                          value={currentStatus}
+                          onChange={event =>
+                            setStatusChanges(previous => ({
+                              ...previous,
+                              [orderId]: event.target.value,
+                            }))
+                          }
+                        >
+                          {statuses.map(status => (
+                            <option key={status} value={status}>{status}</option>
+                          ))}
+                        </select>
+                        <button
+                          className="admin-btn admin-btn-primary"
+                          disabled={savingOrder === orderId}
+                          onClick={() => updateOrderStatus(order)}
+                        >
+                          {savingOrder === orderId ? 'Saving...' : 'Update'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
+
+  if (!token) {
+    return (
+      <>
+        <style>{styles}</style>
+        <div className="admin-login-page">
+          <form className="admin-login-card" onSubmit={login}>
+            <div className="admin-login-logo">SP</div>
+            <h1>Admin Login</h1>
+            <p>Sri Priya Textiles · Wholesale Management</p>
+
+            {error && <div className="admin-error">{error}</div>}
+
+            <div className="admin-field">
+              <label>Username</label>
+              <input
+                value={username}
+                onChange={event => setUsername(event.target.value)}
+                autoComplete="username"
+                required
+              />
+            </div>
+
+            <div className="admin-field">
+              <label>Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={event => setPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </div>
+
+            <button type="submit" disabled={loading}>
+              {loading ? 'Signing in...' : 'Sign In to Dashboard'}
+            </button>
+          </form>
+        </div>
+      </>
+    )
+  }
+
+  const titles = {
+    dashboard: 'Dashboard',
+    products: 'Product Management',
+    orders: 'Order Management',
+  }
+
+  return (
+    <>
+      <style>{styles}</style>
+
+      <div className="admin-app">
+        <aside className="admin-sidebar">
+          <div className="admin-brand">
+            <h2>Sri Priya</h2>
+            <span>TEXTILES · WHOLESALE</span>
+          </div>
+
+          <div className="admin-label">MAIN MENU</div>
+
+          <nav className="admin-nav">
+            <button
+              className={page === 'dashboard' ? 'active' : ''}
+              onClick={() => { setPage('dashboard'); setShowAddForm(false) }}
+            >
+              ◈ &nbsp; Dashboard
+            </button>
+            <button
+              className={page === 'products' ? 'active' : ''}
+              onClick={() => { setPage('products'); setShowAddForm(false) }}
+            >
+              ◫ &nbsp; Products
+            </button>
+            <button
+              className={page === 'orders' ? 'active' : ''}
+              onClick={() => { setPage('orders'); setShowAddForm(false) }}
+            >
+              ▤ &nbsp; Orders
+            </button>
+          </nav>
+
+          <div className="admin-sidebar-bottom">
+            <button onClick={logout}>↪ &nbsp; Logout</button>
+          </div>
+        </aside>
+
+        <main className="admin-main">
+          <header className="admin-topbar">
+            <div>
+              <h1>{titles[page]}</h1>
+              <p>Manage your Sri Priya Textiles wholesale business</p>
+            </div>
+            <button className="admin-refresh" onClick={refreshData} disabled={loading}>
+              {loading ? 'Loading...' : '↻ Refresh'}
+            </button>
+          </header>
+
+          <div className="admin-content">
+            {message && <div className="admin-message">{message}</div>}
+            {error && <div className="admin-error">{error}</div>}
+
+            {page === 'dashboard' && renderDashboard()}
+            {page === 'products' && renderProducts()}
+            {page === 'orders' && renderOrders()}
+          </div>
+        </main>
+      </div>
+    </>
+  )
 }
 
-const styles = {
-  loginPage: {
-    minHeight: '100vh',
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    background: '#102b22',
-    fontFamily: 'Arial',
-    padding: 20,
-  },
-  loginCard: {
-    background: '#fffaf0',
-    padding: 35,
-    borderRadius: 12,
-    width: '100%',
-    maxWidth: 380,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 12,
-  },
-  brand: {
-    color: '#174c37',
-    textAlign: 'center',
-    fontSize: 23,
-  },
-  subtitle: {
-    textAlign: 'center',
-    color: '#777',
-    marginBottom: 15,
-  },
-  input: {
-    width: '100%',
-    boxSizing: 'border-box',
-    padding: 12,
-    marginTop: 5,
-    marginBottom: 12,
-    border: '1px solid #ccc',
-    borderRadius: 6,
-    fontSize: 15,
-  },
-  button: {
-    background: '#174c37',
-    color: 'white',
-    border: 0,
-    padding: 13,
-    borderRadius: 6,
-    cursor: 'pointer',
-    marginTop: 10,
-  },
-  error: { color: '#b42318' },
-  success: { color: '#176b42' },
-  layout: {
-    minHeight: '100vh',
-    display: 'flex',
-    background: '#f5f2e9',
-    fontFamily: 'Arial',
-  },
-  sidebar: {
-    width: 220,
-    background: '#102b22',
-    color: 'white',
-    padding: 20,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 12,
-  },
-  navButton: {
-    color: 'white',
-    border: 0,
-    padding: 13,
-    textAlign: 'left',
-    cursor: 'pointer',
-    borderRadius: 5,
-  },
-  logout: {
-    marginTop: 'auto',
-    padding: 12,
-    background: '#9a3737',
-    color: 'white',
-    border: 0,
-    cursor: 'pointer',
-  },
-  main: { flex: 1, padding: 30, minWidth: 0 },
-  topbar: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  refresh: {
-    padding: 10,
-    background: '#174c37',
-    color: 'white',
-    border: 0,
-    cursor: 'pointer',
-  },
-  stats: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))',
-    gap: 18,
-    margin: '30px 0',
-  },
-  statCard: {
-    background: 'white',
-    padding: 20,
-    borderRadius: 8,
-    border: '1px solid #e4dfd2',
-  },
-  editCard: {
-    background: 'white',
-    padding: 22,
-    borderRadius: 10,
-    margin: '20px 0',
-    maxWidth: 600,
-  },
-  checkboxLabel: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    margin: '12px 0',
-  },
-  formActions: {
-    display: 'flex',
-    gap: 12,
-    flexWrap: 'wrap',
-  },
-  cancel: {
-    padding: 13,
-    marginTop: 10,
-    border: '1px solid #aaa',
-    borderRadius: 6,
-    cursor: 'pointer',
-  },
-  editButton: {
-    padding: '7px 14px',
-    background: '#b99553',
-    border: 0,
-    borderRadius: 5,
-    cursor: 'pointer',
-  },
-  deleteButton: {
-    padding: '7px 14px',
-    background: '#a83232',
-    color: 'white',
-    border: 0,
-    borderRadius: 5,
-    cursor: 'pointer',
-  },
-  actionButtons: {
-    display: 'flex',
-    gap: 8,
-    alignItems: 'center',
-  },
-  statusSelect: {
-    padding: 8,
-    border: '1px solid #ccc',
-    borderRadius: 5,
-  },
-  tableWrap: { overflowX: 'auto', marginTop: 20 },
-  table: {
-    width: '100%',
-    borderCollapse: 'collapse',
-    background: 'white',
-    minWidth: 850,
-  },
-}
+export default Admin
