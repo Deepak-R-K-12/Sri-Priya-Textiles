@@ -1,8 +1,17 @@
+
 package com.sripriya.textiles.service;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.List;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -13,67 +22,77 @@ import com.sripriya.textiles.model.CustomerOrder;
 @Service
 public class OrderEmailService {
 
-    private final JavaMailSender mailSender;
+    @Value("${app.google-script.url:}")
+    private String scriptUrl;
 
-    @Value("${app.mail.enabled:false}")
-    private boolean emailEnabled;
+    @Value("${app.google-script.secret:}")
+    private String scriptSecret;
 
-    @Value("${app.mail.to:}")
-    private String recipient;
+    private final ObjectMapper objectMapper;
 
-    @Value("${spring.mail.username:}")
-    private String sender;
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.ALWAYS)
+            .build();
 
-    public OrderEmailService(JavaMailSender mailSender) {
-        this.mailSender = mailSender;
+    public OrderEmailService(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void sendOrderNotification(OrderPlacedEvent event) {
 
-        if (!emailEnabled || recipient.isBlank() || sender.isBlank()) {
+        if (scriptUrl.isBlank() || scriptSecret.isBlank()) {
+            System.err.println("Google email service is not configured.");
             return;
         }
 
         CustomerOrder order = event.order();
 
         try {
-            StringBuilder message = new StringBuilder();
+            Map<String, Object> data = new LinkedHashMap<>();
 
-            message.append("A new wholesale order has been received.\n\n");
-            message.append("Order ID: ").append(order.getId()).append("\n");
-            message.append("Customer: ").append(order.getCustomerName()).append("\n");
-            message.append("Phone: ").append(order.getCustomerPhone()).append("\n");
-            message.append("Address: ").append(order.getCustomerAddress()).append("\n\n");
+            data.put("secret", scriptSecret);
+            data.put("orderId", order.getId());
+            data.put("customerName", order.getCustomerName());
+            data.put("customerPhone", order.getCustomerPhone());
+            data.put("customerAddress", order.getCustomerAddress());
 
-            message.append("ORDER ITEMS\n");
+            List<Map<String, Object>> items = new ArrayList<>();
 
             if (order.getItems() != null) {
                 order.getItems().forEach(item -> {
-                    message.append("- ")
-                            .append(item.getProductName())
-                            .append(" | Quantity: ")
-                            .append(item.getQuantity())
-                            .append(" | Price: Rs. ")
-                            .append(item.getPrice())
-                            .append("\n");
+                    Map<String, Object> product = new LinkedHashMap<>();
+                    product.put("productName", item.getProductName());
+                    product.put("quantity", item.getQuantity());
+                    product.put("price", item.getPrice());
+                    items.add(product);
                 });
             }
 
-            message.append("\nTotal Amount: Rs. ")
-                    .append(order.getTotalAmount());
+            data.put("items", items);
+            data.put("totalAmount", order.getTotalAmount());
 
-            SimpleMailMessage email = new SimpleMailMessage();
-            email.setFrom(sender);
-            email.setTo(recipient);
-            email.setSubject("New Wholesale Order - Sri Priya Textiles");
-            email.setText(message.toString());
+            String json = objectMapper.writeValueAsString(data);
 
-            mailSender.send(email);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(scriptUrl))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
+
+            System.out.println(
+                    "Google email service response: " + response.body()
+            );
 
         } catch (Exception exception) {
             System.err.println(
-                "Order email notification failed: " + exception.getMessage()
+                    "Order email notification failed: "
+                    + exception.getMessage()
             );
         }
     }
