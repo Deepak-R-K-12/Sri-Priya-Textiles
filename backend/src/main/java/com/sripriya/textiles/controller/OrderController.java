@@ -7,7 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
+import org.springframework.context.ApplicationEventPublisher;
+import com.sripriya.textiles.event.OrderPlacedEvent;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -37,20 +38,23 @@ public class OrderController {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final MongoTemplate mongoTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     private static final Set<String> VALID_STATUSES = Set.of(
         "PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"
     );
 
     public OrderController(
-            OrderRepository orderRepository,
-            ProductRepository productRepository,
-            MongoTemplate mongoTemplate) {
+        OrderRepository orderRepository,
+        ProductRepository productRepository,
+        MongoTemplate mongoTemplate,
+        ApplicationEventPublisher eventPublisher) {
 
-        this.orderRepository = orderRepository;
-        this.productRepository = productRepository;
-        this.mongoTemplate = mongoTemplate;
-    }
+    this.orderRepository = orderRepository;
+    this.productRepository = productRepository;
+    this.mongoTemplate = mongoTemplate;
+    this.eventPublisher = eventPublisher;
+}
 
     @GetMapping
     public List<CustomerOrder> getAllOrders() {
@@ -360,6 +364,7 @@ public class OrderController {
         order.setOrderDate(LocalDateTime.now());
 
         CustomerOrder savedOrder = orderRepository.save(order);
+        eventPublisher.publishEvent(new OrderPlacedEvent(savedOrder));
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(savedOrder);
