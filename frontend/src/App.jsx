@@ -584,6 +584,13 @@ function App() {
             <p>Phone and WhatsApp details to be added</p>
             <p>Email details to be added</p>
           </div>
+
+          <div>
+            <p className="footer-label">QUICK ACCESS</p>
+            <a href="/admin" className="admin-footer-link">
+              Admin Login ↗
+            </a>
+          </div>
         </div>
 
         <div className="footer-bottom">
@@ -742,7 +749,7 @@ function App() {
         </div>
       )}
 
-            {!cartOpen && (
+      {!cartOpen && (
         <a
           href={WHATSAPP_LINK}
           className="whatsapp-float"
