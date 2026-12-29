@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sri-priya-textiles-alpha.vercel.app/sitemap.xml
