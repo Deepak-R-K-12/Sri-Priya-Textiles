@@ -40,6 +40,7 @@ public class OrderEmailService {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void sendOrderNotification(OrderPlacedEvent event) {
+        System.out.println("ORDER EMAIL LISTENER TRIGGERED");
 
         if (scriptUrl.isBlank() || scriptSecret.isBlank()) {
             System.err.println("Google email service is not configured.");
