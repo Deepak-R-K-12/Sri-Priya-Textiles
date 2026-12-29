@@ -40,7 +40,16 @@ public class OrderEmailService {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void sendOrderNotification(OrderPlacedEvent event) {
+
         System.out.println("ORDER EMAIL LISTENER TRIGGERED");
+
+        System.out.println(
+                "Google Script URL configured: " + !scriptUrl.isBlank()
+        );
+
+        System.out.println(
+                "Google Script Secret configured: " + !scriptSecret.isBlank()
+        );
 
         if (scriptUrl.isBlank() || scriptSecret.isBlank()) {
             System.err.println("Google email service is not configured.");
@@ -87,6 +96,11 @@ public class OrderEmailService {
             );
 
             System.out.println(
+                    "Google email service HTTP status: "
+                    + response.statusCode()
+            );
+
+            System.out.println(
                     "Google email service response: " + response.body()
             );
 
@@ -95,6 +109,7 @@ public class OrderEmailService {
                     "Order email notification failed: "
                     + exception.getMessage()
             );
+            exception.printStackTrace();
         }
     }
 }
