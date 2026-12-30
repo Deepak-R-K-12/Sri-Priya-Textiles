@@ -67,6 +67,13 @@ public class OrderEmailService {
             data.put("customerPhone", order.getCustomerPhone());
             data.put("customerAddress", order.getCustomerAddress());
 
+            // Order status
+            data.put("status", order.getStatus());
+
+            // Payment details
+            data.put("paymentMethod", order.getPaymentMethod());
+            data.put("paymentStatus", order.getPaymentStatus());
+
             List<Map<String, Object>> items = new ArrayList<>();
 
             if (order.getItems() != null) {
