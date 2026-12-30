@@ -94,15 +94,26 @@ public class SecurityConfig {
                 .requestMatchers("/", "/error").permitAll()
                 .requestMatchers("/api/health").permitAll()
                 .requestMatchers("/api/admin/login").permitAll()
+
                 .requestMatchers(
                     HttpMethod.GET,
                     "/api/products",
                     "/api/products/**"
                 ).permitAll()
+
+                // Customers can place orders.
                 .requestMatchers(
                     HttpMethod.POST,
                     "/api/orders"
                 ).permitAll()
+
+                // Customers can track orders using ID and phone.
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/orders/track"
+                ).permitAll()
+
+                // All remaining endpoints require ADMIN.
                 .anyRequest().hasRole("ADMIN")
             )
             .addFilterBefore(
