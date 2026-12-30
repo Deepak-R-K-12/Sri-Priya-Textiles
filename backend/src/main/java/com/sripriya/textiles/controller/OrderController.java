@@ -66,6 +66,66 @@ public class OrderController {
         return orderRepository.findAll();
     }
 
+    // ADMIN: Mark an order as PAID after verifying payment.
+    @PatchMapping("/{orderId}/payment")
+    public ResponseEntity<?> updatePaymentStatus(
+            @PathVariable String orderId,
+            @RequestBody UpdatePaymentStatusRequest request) {
+
+        if (request == null
+                || request.paymentStatus() == null
+                || !"PAID".equalsIgnoreCase(
+                    request.paymentStatus().trim())) {
+
+            return ResponseEntity.badRequest()
+                    .body("Only the PAID payment status is allowed.");
+        }
+
+        CustomerOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Order not found."));
+
+        if ("CANCELLED".equalsIgnoreCase(order.getStatus())) {
+            return ResponseEntity.badRequest()
+                    .body("Payment cannot be updated for a cancelled order.");
+        }
+
+        if ("PAID".equalsIgnoreCase(order.getPaymentStatus())) {
+            return ResponseEntity.ok(order);
+        }
+
+        Query paymentQuery = new Query(
+            Criteria.where("_id").is(orderId)
+                    .and("status").ne("CANCELLED")
+                    .and("paymentStatus").ne("PAID")
+        );
+
+        UpdateResult result = mongoTemplate.updateFirst(
+            paymentQuery,
+            new Update().set("paymentStatus", "PAID"),
+            CustomerOrder.class
+        );
+
+        if (result.getModifiedCount() == 0) {
+            CustomerOrder latestOrder = orderRepository.findById(orderId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Order not found."));
+
+            if ("PAID".equalsIgnoreCase(latestOrder.getPaymentStatus())) {
+                return ResponseEntity.ok(latestOrder);
+            }
+
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body("Payment status could not be updated. Refresh and try again.");
+        }
+
+        CustomerOrder updatedOrder = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Order not found."));
+
+        return ResponseEntity.ok(updatedOrder);
+    }
+
     @PatchMapping("/{orderId}/status")
     @Transactional
     public ResponseEntity<?> updateOrderStatus(
@@ -91,7 +151,6 @@ public class OrderController {
 
         String currentStatus = order.getStatus();
 
-        // PENDING orders can be cancelled or confirmed by admin.
         if ("PENDING".equals(currentStatus)) {
 
             if ("CANCELLED".equals(newStatus)) {
@@ -186,7 +245,6 @@ public class OrderController {
                     .body("Order was already changed. Please refresh.");
         }
 
-        // Restore ready stock when a confirmed order is cancelled.
         restoreReservedStock(order.getItems());
 
         order.setStatus("CANCELLED");
@@ -197,7 +255,6 @@ public class OrderController {
 
         String orderId = order.getId();
 
-        // Claim the order so two admin requests cannot confirm it together.
         Query pendingQuery = new Query(
             Criteria.where("_id").is(orderId)
                     .and("status").is("PENDING")
@@ -251,7 +308,6 @@ public class OrderController {
 
                     if (deducted.getModifiedCount() == 0) {
 
-                        // Restore any stock already deducted for this order.
                         restoreReservedStock(deductedItems);
 
                         mongoTemplate.updateFirst(
@@ -273,7 +329,6 @@ public class OrderController {
                 }
             }
 
-            // Confirm only after all required stock has been deducted.
             UpdateResult confirmed = mongoTemplate.updateFirst(
                 new Query(
                     Criteria.where("_id").is(orderId)
@@ -295,7 +350,6 @@ public class OrderController {
 
         } catch (RuntimeException exception) {
 
-            // Attempt to restore stock if confirmation encounters an error.
             restoreReservedStock(deductedItems);
 
             mongoTemplate.updateFirst(
@@ -542,7 +596,6 @@ public class OrderController {
                     .body("Invalid order total.");
         }
 
-        // No stock is deducted when the customer places an order.
         order.setItems(orderItems);
         order.setTotalAmount(total);
         order.setStatus("PENDING");
@@ -559,6 +612,8 @@ public class OrderController {
     }
 
     public record UpdateOrderStatusRequest(String status) {}
+
+    public record UpdatePaymentStatusRequest(String paymentStatus) {}
 
     public record CreateOrderRequest(
             String customerName,
