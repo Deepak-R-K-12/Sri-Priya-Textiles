@@ -990,7 +990,6 @@ function App() {
         </button>
       </header>
 
-      {/* Bottom-right add-to-bag popup */}
       {cartNotice && (
         <div
           role="status"
@@ -1663,6 +1662,7 @@ function App() {
         </section>
       </main>
 
+      {/* Footer - Admin Login link removed */}
       <footer id="contact">
         <div className="footer-main">
           <div>
@@ -1684,13 +1684,6 @@ function App() {
             <p className="footer-label">GET IN TOUCH</p>
             <p>Phone and WhatsApp details to be added</p>
             <p>Email details to be added</p>
-          </div>
-
-          <div>
-            <p className="footer-label">QUICK ACCESS</p>
-            <a href="/admin" className="admin-footer-link">
-              Admin Login ↗
-            </a>
           </div>
         </div>
 
