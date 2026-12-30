@@ -7,8 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
 import org.springframework.context.ApplicationEventPublisher;
-import com.sripriya.textiles.event.OrderPlacedEvent;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.mongodb.client.result.UpdateResult;
+import com.sripriya.textiles.event.OrderPlacedEvent;
 import com.sripriya.textiles.model.CustomerOrder;
 import com.sripriya.textiles.model.Product;
 import com.sripriya.textiles.repository.OrderRepository;
@@ -45,22 +46,24 @@ public class OrderController {
     );
 
     public OrderController(
-        OrderRepository orderRepository,
-        ProductRepository productRepository,
-        MongoTemplate mongoTemplate,
-        ApplicationEventPublisher eventPublisher) {
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            MongoTemplate mongoTemplate,
+            ApplicationEventPublisher eventPublisher) {
 
-    this.orderRepository = orderRepository;
-    this.productRepository = productRepository;
-    this.mongoTemplate = mongoTemplate;
-    this.eventPublisher = eventPublisher;
-}
+        this.orderRepository = orderRepository;
+        this.productRepository = productRepository;
+        this.mongoTemplate = mongoTemplate;
+        this.eventPublisher = eventPublisher;
+    }
 
+    // Get all orders for Admin
     @GetMapping
     public List<CustomerOrder> getAllOrders() {
         return orderRepository.findAll();
     }
 
+    // Update order status
     @PatchMapping("/{orderId}/status")
     @Transactional
     public ResponseEntity<?> updateOrderStatus(
@@ -191,6 +194,59 @@ public class OrderController {
         return ResponseEntity.ok(order);
     }
 
+    // Customer order tracking
+    // Requires Order ID and registered phone number
+    @PostMapping("/track")
+    public ResponseEntity<?> trackOrder(
+            @RequestBody TrackOrderRequest request) {
+
+        if (request == null
+                || request.orderId() == null
+                || request.orderId().isBlank()
+                || request.customerPhone() == null
+                || !request.customerPhone().matches("[0-9]{10}")) {
+
+            return ResponseEntity.badRequest()
+                    .body("Please enter a valid Order ID and 10-digit phone number.");
+        }
+
+        CustomerOrder order = orderRepository
+                .findByIdAndCustomerPhone(
+                        request.orderId().trim(),
+                        request.customerPhone().trim()
+                )
+                .orElse(null);
+
+        if (order == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body("Order not found. Please check your Order ID and phone number.");
+        }
+
+        List<TrackingItem> items = new ArrayList<>();
+
+        if (order.getItems() != null) {
+            for (CustomerOrder.OrderItem item : order.getItems()) {
+
+                items.add(new TrackingItem(
+                        item.getProductName(),
+                        item.getQuantity(),
+                        item.getPrice()
+                ));
+            }
+        }
+
+        TrackOrderResponse response = new TrackOrderResponse(
+                order.getId(),
+                order.getStatus(),
+                order.getOrderDate(),
+                items,
+                order.getTotalAmount()
+        );
+
+        return ResponseEntity.ok(response);
+    }
+
+    // Create new order
     @PostMapping
     @Transactional
     public ResponseEntity<?> createOrder(
@@ -364,11 +420,16 @@ public class OrderController {
         order.setOrderDate(LocalDateTime.now());
 
         CustomerOrder savedOrder = orderRepository.save(order);
-        eventPublisher.publishEvent(new OrderPlacedEvent(savedOrder));
+
+        eventPublisher.publishEvent(
+                new OrderPlacedEvent(savedOrder)
+        );
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(savedOrder);
     }
+
+    // Request and response records
 
     public record UpdateOrderStatusRequest(String status) {}
 
@@ -381,4 +442,20 @@ public class OrderController {
     public record OrderItemRequest(
             String productId,
             int quantity) {}
+
+    public record TrackOrderRequest(
+            String orderId,
+            String customerPhone) {}
+
+    public record TrackingItem(
+            String productName,
+            int quantity,
+            double price) {}
+
+    public record TrackOrderResponse(
+            String orderId,
+            String status,
+            LocalDateTime orderDate,
+            List<TrackingItem> items,
+            double totalAmount) {}
 }
