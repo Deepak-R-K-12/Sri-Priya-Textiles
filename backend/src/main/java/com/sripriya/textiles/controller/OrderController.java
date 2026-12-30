@@ -45,6 +45,10 @@ public class OrderController {
         "PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"
     );
 
+    private static final Set<String> VALID_PAYMENT_METHODS = Set.of(
+        "COD", "WHATSAPP"
+    );
+
     public OrderController(
             OrderRepository orderRepository,
             ProductRepository productRepository,
@@ -57,13 +61,11 @@ public class OrderController {
         this.eventPublisher = eventPublisher;
     }
 
-    // Get all orders for Admin
     @GetMapping
     public List<CustomerOrder> getAllOrders() {
         return orderRepository.findAll();
     }
 
-    // Update order status
     @PatchMapping("/{orderId}/status")
     @Transactional
     public ResponseEntity<?> updateOrderStatus(
@@ -194,8 +196,6 @@ public class OrderController {
         return ResponseEntity.ok(order);
     }
 
-    // Customer order tracking
-    // Requires Order ID and registered phone number
     @PostMapping("/track")
     public ResponseEntity<?> trackOrder(
             @RequestBody TrackOrderRequest request) {
@@ -243,13 +243,14 @@ public class OrderController {
                 order.getCustomerPhone(),
                 order.getCustomerAddress(),
                 items,
-                order.getTotalAmount()
+                order.getTotalAmount(),
+                order.getPaymentMethod(),
+                order.getPaymentStatus()
         );
 
         return ResponseEntity.ok(response);
     }
 
-    // Create new order
     @PostMapping
     @Transactional
     public ResponseEntity<?> createOrder(
@@ -268,6 +269,18 @@ public class OrderController {
             return ResponseEntity.badRequest()
                     .body("Please provide valid buyer details and order items.");
         }
+
+        // Validate payment method
+        if (request.paymentMethod() == null
+                || !VALID_PAYMENT_METHODS.contains(
+                    request.paymentMethod().trim().toUpperCase())) {
+
+            return ResponseEntity.badRequest()
+                    .body("Please select COD or WHATSAPP payment.");
+        }
+
+        String paymentMethod =
+                request.paymentMethod().trim().toUpperCase();
 
         Map<String, Integer> quantities = new LinkedHashMap<>();
 
@@ -299,6 +312,9 @@ public class OrderController {
         order.setCustomerName(request.customerName().trim());
         order.setCustomerPhone(request.customerPhone().trim());
         order.setCustomerAddress(request.customerAddress().trim());
+
+        order.setPaymentMethod(paymentMethod);
+        order.setPaymentStatus("UNPAID");
 
         List<CustomerOrder.OrderItem> orderItems = new ArrayList<>();
 
@@ -432,15 +448,14 @@ public class OrderController {
                 .body(savedOrder);
     }
 
-    // Request and response records
-
     public record UpdateOrderStatusRequest(String status) {}
 
     public record CreateOrderRequest(
             String customerName,
             String customerPhone,
             String customerAddress,
-            List<OrderItemRequest> items) {}
+            List<OrderItemRequest> items,
+            String paymentMethod) {}
 
     public record OrderItemRequest(
             String productId,
@@ -463,5 +478,7 @@ public class OrderController {
             String customerPhone,
             String customerAddress,
             List<TrackingItem> items,
-            double totalAmount) {}
+            double totalAmount,
+            String paymentMethod,
+            String paymentStatus) {}
 }

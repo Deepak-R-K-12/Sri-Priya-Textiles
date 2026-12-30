@@ -23,6 +23,10 @@ public class CustomerOrder {
     private String status;
     private LocalDateTime orderDate;
 
+    // Payment details
+    private String paymentMethod;
+    private String paymentStatus;
+
     public CustomerOrder() {
     }
 
@@ -88,6 +92,22 @@ public class CustomerOrder {
 
     public void setOrderDate(LocalDateTime orderDate) {
         this.orderDate = orderDate;
+    }
+
+    public String getPaymentMethod() {
+        return paymentMethod;
+    }
+
+    public void setPaymentMethod(String paymentMethod) {
+        this.paymentMethod = paymentMethod;
+    }
+
+    public String getPaymentStatus() {
+        return paymentStatus;
+    }
+
+    public void setPaymentStatus(String paymentStatus) {
+        this.paymentStatus = paymentStatus;
     }
 
     public static class OrderItem {
