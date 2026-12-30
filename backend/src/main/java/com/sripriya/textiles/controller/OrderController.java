@@ -239,6 +239,9 @@ public class OrderController {
                 order.getId(),
                 order.getStatus(),
                 order.getOrderDate(),
+                order.getCustomerName(),
+                order.getCustomerPhone(),
+                order.getCustomerAddress(),
                 items,
                 order.getTotalAmount()
         );
@@ -456,6 +459,9 @@ public class OrderController {
             String orderId,
             String status,
             LocalDateTime orderDate,
+            String customerName,
+            String customerPhone,
+            String customerAddress,
             List<TrackingItem> items,
             double totalAmount) {}
 }
