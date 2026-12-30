@@ -17,8 +17,32 @@ function wholesalePrice(product) {
   return Number(product.wholesalePrice ?? product.price ?? 0)
 }
 
+function isReadyStock(product) {
+  return String(product.supplyType || '').toUpperCase() === 'READY_STOCK'
+}
+
+function stockQuantity(product) {
+  return Math.max(0, Number(product.stockQuantity ?? 0))
+}
+
 function isProductAvailable(product) {
-  return product.available !== false
+  if (product.available === false) return false
+
+  if (isReadyStock(product) && stockQuantity(product) <= 0) {
+    return false
+  }
+
+  return true
+}
+
+function stockLabel(product) {
+  if (!isProductAvailable(product)) return 'Out of Stock'
+
+  if (isReadyStock(product)) {
+    return `Ready Stock · ${stockQuantity(product)} ${product.unit || 'pieces'} available`
+  }
+
+  return 'Made to Order'
 }
 
 function money(value) {
@@ -97,6 +121,16 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  async function refreshProducts() {
+    try {
+      const data = await getProducts()
+      setProducts(Array.isArray(data) ? data : [])
+      setError('')
+    } catch (err) {
+      console.error('Product loading failed:', err)
+    }
+  }
+
   useEffect(() => {
     async function loadProducts() {
       try {
@@ -147,15 +181,27 @@ function App() {
 
   function addToCart(product) {
     if (!isProductAvailable(product)) {
-      setOrderMessage(`${product.name} is currently unavailable.`)
+      setOrderMessage(`${product.name} is currently out of stock or unavailable.`)
       return
     }
 
     const minimum = Math.max(1, product.minimumOrderQuantity || 1)
+    const currentQuantity = cart[product.id] || 0
+    const requestedQuantity = Math.max(currentQuantity, minimum)
+
+    if (
+      isReadyStock(product) &&
+      requestedQuantity > stockQuantity(product)
+    ) {
+      setOrderMessage(
+        `Only ${stockQuantity(product)} ${product.unit || 'pieces'} available for ${product.name}. The minimum order is ${minimum}.`
+      )
+      return
+    }
 
     setCart((current) => ({
       ...current,
-      [product.id]: Math.max(current[product.id] || 0, minimum),
+      [product.id]: requestedQuantity,
     }))
 
     setOrderMessage('')
@@ -172,8 +218,17 @@ function App() {
 
       if (updated < minimum) {
         delete next[product.id]
+      } else if (
+        amount > 0 &&
+        isReadyStock(product) &&
+        updated > stockQuantity(product)
+      ) {
+        setOrderMessage(
+          `Only ${stockQuantity(product)} ${product.unit || 'pieces'} available for ${product.name}.`
+        )
       } else {
         next[product.id] = updated
+        setOrderMessage('')
       }
 
       return next
@@ -210,6 +265,20 @@ function App() {
       setOrderMessage(
         `Minimum order for ${belowMinimum.name} is ${belowMinimum.minimumOrderQuantity || 1} ${belowMinimum.unit || 'piece'}(s).`
       )
+      return
+    }
+
+    const insufficientStock = cartItems.find(
+      (product) =>
+        isReadyStock(product) &&
+        cart[product.id] > stockQuantity(product)
+    )
+
+    if (insufficientStock) {
+      setOrderMessage(
+        `Only ${stockQuantity(insufficientStock)} ${insufficientStock.unit || 'pieces'} available for ${insufficientStock.name}. Please update your quantity.`
+      )
+      await refreshProducts()
       return
     }
 
@@ -253,6 +322,8 @@ function App() {
       setCustomerPhone('')
       setCustomerAddress('')
       setOrderMessage('')
+
+      await refreshProducts()
     } catch (error) {
       console.error('Order submission failed:', error)
 
@@ -263,6 +334,8 @@ function App() {
             error.response?.data?.message ||
             'Unable to submit your order. Please try again.'
       )
+
+      await refreshProducts()
     } finally {
       setSubmitting(false)
     }
@@ -383,7 +456,7 @@ function App() {
             <span>↗</span>
             <p>
               <b>Ready or made to order</b>
-              <small>Ask us about availability</small>
+              <small>Availability shown on each product</small>
             </p>
           </div>
         </section>
@@ -461,9 +534,7 @@ function App() {
                       />
 
                       <span className="product-tag">
-                        {isProductAvailable(product)
-                          ? 'Available'
-                          : 'Unavailable'}
+                        {stockLabel(product)}
                       </span>
                     </div>
 
@@ -481,6 +552,14 @@ function App() {
                           {product.minimumOrderQuantity || 1}{' '}
                           {product.unit || 'piece'}(s)
                         </b>
+                      </p>
+
+                      <p className="product-stock">
+                        {isReadyStock(product)
+                          ? isProductAvailable(product)
+                            ? `Only ${stockQuantity(product)} ${product.unit || 'pieces'} available`
+                            : 'Currently out of stock'
+                          : 'Made to Order'}
                       </p>
 
                       <div className="product-price">
@@ -658,9 +737,23 @@ function App() {
                           Minimum: {product.minimumOrderQuantity || 1}
                         </small>
 
+                        {isReadyStock(product) && (
+                          <small>
+                            {stockQuantity(product)} pieces currently available
+                          </small>
+                        )}
+
                         {!isProductAvailable(product) && (
                           <small>Unavailable — remove this item.</small>
                         )}
+
+                        {isReadyStock(product) &&
+                          cart[product.id] > stockQuantity(product) && (
+                            <small>
+                              Only {stockQuantity(product)} available. Reduce
+                              your quantity.
+                            </small>
+                          )}
 
                         <div className="quantity-control">
                           <button
@@ -673,7 +766,11 @@ function App() {
 
                           <button
                             onClick={() => changeQuantity(product, 1)}
-                            disabled={!isProductAvailable(product)}
+                            disabled={
+                              !isProductAvailable(product) ||
+                              (isReadyStock(product) &&
+                                cart[product.id] >= stockQuantity(product))
+                            }
                           >
                             +
                           </button>
@@ -731,7 +828,13 @@ function App() {
                     type="submit"
                     disabled={
                       submitting ||
-                      cartItems.some((product) => !isProductAvailable(product))
+                      cartItems.some((product) => {
+                        return (
+                          !isProductAvailable(product) ||
+                          (isReadyStock(product) &&
+                            cart[product.id] > stockQuantity(product))
+                        )
+                      })
                     }
                   >
                     {submitting ? 'Submitting...' : 'Submit wholesale order'}
