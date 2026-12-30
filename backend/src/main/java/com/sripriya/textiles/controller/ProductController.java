@@ -77,16 +77,17 @@ public class ProductController {
         existing.setPrice(updated.getPrice());
         existing.setWholesalePrice(updated.getWholesalePrice());
         existing.setUnit(updated.getUnit());
+
         existing.setMinimumOrderQuantity(
                 updated.getMinimumOrderQuantity());
+
+        // Update stock quantity
+        existing.setStockQuantity(updated.getStockQuantity());
+
         existing.setImageUrl(updated.getImageUrl());
         existing.setActive(updated.isActive());
         existing.setAvailable(updated.isAvailable());
         existing.setSupplyType(updated.getSupplyType());
-
-        // IMPORTANT:
-        // Do not update stockQuantity here.
-        // Existing stock is preserved during product detail edits.
 
         return productRepository.save(existing);
     }
@@ -98,7 +99,7 @@ public class ProductController {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Product not found"));
 
-        // Soft delete: preserve the product record and its stock.
+        // Soft delete
         product.setActive(false);
         productRepository.save(product);
     }
