@@ -385,6 +385,16 @@ const styles = `
 .admin-pill.CONFIRMED { background: #e6effb; color: #315e94; }
 .admin-pill.COMPLETED { background: #e3f2e7; color: #28613c; }
 .admin-pill.CANCELLED { background: #f8e6e3; color: #a43d34; }
+
+.admin-pill.UNPAID {
+  background: #fff0d8;
+  color: #94651e;
+}
+.admin-pill.PAID {
+  background: #e3f2e7;
+  color: #28613c;
+}
+
 .admin-login-page {
   min-height: 100vh;
   background: linear-gradient(135deg,#102b23,#315b49);
@@ -1032,6 +1042,8 @@ function Admin() {
                 <th>Delivery Address</th>
                 <th>Items</th>
                 <th>Total</th>
+                <th>Payment Method</th>
+                <th>Payment Status</th>
                 <th>Order Status</th>
                 <th>Update</th>
               </tr>
@@ -1040,6 +1052,15 @@ function Admin() {
               {orders.map(order => {
                 const orderId = getId(order)
                 const currentStatus = statusChanges[orderId] || order.status || 'PENDING'
+
+                const paymentMethod =
+                  order.paymentMethod === 'COD'
+                    ? 'Cash on Delivery'
+                    : order.paymentMethod === 'WHATSAPP'
+                      ? 'WhatsApp Payment'
+                      : 'Not specified'
+
+                const paymentStatus = order.paymentStatus || 'UNPAID'
 
                 return (
                   <tr key={orderId}>
@@ -1067,6 +1088,15 @@ function Admin() {
                     <td>
                       <strong>{money(order.totalAmount ?? order.total)}</strong>
                     </td>
+
+                    <td>{paymentMethod}</td>
+
+                    <td>
+                      <span className={`admin-pill ${paymentStatus}`}>
+                        {paymentStatus}
+                      </span>
+                    </td>
+
                     <td>
                       <span className={`admin-pill ${order.status}`}>
                         {order.status || 'PENDING'}

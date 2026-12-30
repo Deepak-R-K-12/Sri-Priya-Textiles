@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from 'react'
 import { jsPDF } from 'jspdf'
 import { getProducts, placeOrder } from './api'
@@ -114,8 +113,10 @@ function App() {
   const [customerName, setCustomerName] = useState('')
   const [customerPhone, setCustomerPhone] = useState('')
   const [customerAddress, setCustomerAddress] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('COD')
   const [orderMessage, setOrderMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [orderConfirmation, setOrderConfirmation] = useState(null)
 
   const [cartOpen, setCartOpen] = useState(false)
   const [products, setProducts] = useState([])
@@ -355,6 +356,7 @@ function App() {
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         customerAddress: customerAddress.trim(),
+        paymentMethod,
         items: cartItems.map((product) => ({
           productId: product.id,
           quantity: cart[product.id],
@@ -362,12 +364,39 @@ function App() {
       }
 
       const savedOrder = await placeOrder(orderData)
+      const orderId = savedOrder.id
+
+      if (!orderId) {
+        throw new Error(
+          'Order was submitted, but the server did not return an order ID. Please contact us before submitting again.'
+        )
+      }
+
+      const whatsappMessage = [
+        'Hello Sri Priya Textiles,',
+        'I have placed a wholesale order.',
+        `Order ID: ${orderId}`,
+        `Customer: ${customerName.trim()}`,
+        `Phone: ${customerPhone.trim()}`,
+        `Total Amount: ${money(savedOrder.totalAmount ?? total)}`,
+        'Please share the UPI or bank transfer details for payment.',
+      ].join('\n')
+
+      const paymentLink =
+        `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(whatsappMessage)}`
+
+      setOrderConfirmation({
+        orderId,
+        paymentMethod,
+        paymentStatus: savedOrder.paymentStatus || 'UNPAID',
+        paymentLink: paymentMethod === 'WHATSAPP' ? paymentLink : '',
+      })
 
       alert(
-        `ORDER CONFIRMED!\n\nYour wholesale order has been confirmed successfully.\nOrder ID: ${savedOrder.id}`
+        `ORDER CONFIRMED!\n\nYour wholesale order has been confirmed successfully.\nOrder ID: ${orderId}\nPayment: ${paymentMethod === 'COD' ? 'Cash on Delivery' : 'WhatsApp Payment'}`
       )
 
-      setTrackingOrderId(savedOrder.id || '')
+      setTrackingOrderId(orderId)
       setTrackingPhone(customerPhone.trim())
 
       setCart({})
@@ -375,6 +404,7 @@ function App() {
       setCustomerName('')
       setCustomerPhone('')
       setCustomerAddress('')
+      setPaymentMethod('COD')
       setOrderMessage('')
 
       await refreshProducts()
@@ -386,6 +416,7 @@ function App() {
           ? error.response.data
           : error.response?.data?.detail ||
             error.response?.data?.message ||
+            error.message ||
             'Unable to submit your order. Please try again.'
       )
 
@@ -408,7 +439,6 @@ function App() {
     })
   }
 
-  // PROFESSIONAL WHOLESALE PDF INVOICE WITH CUSTOMER DETAILS
   function downloadInvoice(order) {
     if (!order || !order.orderId) {
       alert('Please track a valid order before downloading the invoice.')
@@ -535,7 +565,6 @@ function App() {
 
       drawHeader()
 
-      // Invoice heading
       doc.setTextColor(...green)
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(16)
@@ -553,17 +582,10 @@ function App() {
         64
       )
 
-      // Order information cards
       const cardGap = 4
       const cardWidth = (contentWidth - cardGap * 2) / 3
 
-      drawMetadataCard(
-        margin,
-        70,
-        cardWidth,
-        'Order ID',
-        order.orderId
-      )
+      drawMetadataCard(margin, 70, cardWidth, 'Order ID', order.orderId)
 
       drawMetadataCard(
         margin + cardWidth + cardGap,
@@ -581,7 +603,6 @@ function App() {
         String(order.status || 'UNKNOWN').toUpperCase()
       )
 
-      // Customer information
       let y = 101
 
       doc.setFont('helvetica', 'bold')
@@ -638,8 +659,39 @@ function App() {
 
       doc.text(addressLines.slice(0, 2), margin + 5, y + 28)
 
-      // Product table
-      y += customerBoxHeight + 12
+      y += customerBoxHeight + 8
+
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(10)
+      doc.setTextColor(...green)
+      doc.text('PAYMENT DETAILS', margin, y)
+
+      y += 5
+
+      const paymentText =
+        order.paymentMethod === 'WHATSAPP'
+          ? 'WhatsApp Payment'
+          : order.paymentMethod === 'COD'
+            ? 'Cash on Delivery'
+            : 'Not available'
+
+      drawMetadataCard(
+        margin,
+        y,
+        (contentWidth - 4) / 2,
+        'Payment Method',
+        paymentText
+      )
+
+      drawMetadataCard(
+        margin + (contentWidth - 4) / 2 + 4,
+        y,
+        (contentWidth - 4) / 2,
+        'Payment Status',
+        order.paymentStatus || 'UNPAID'
+      )
+
+      y += 27
 
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(11)
@@ -679,14 +731,8 @@ function App() {
         doc.setTextColor(45, 45, 45)
 
         doc.text(nameLines, margin + 5, y + 7)
-
-        doc.text(String(quantity), 123, y + 7, {
-          align: 'right',
-        })
-
-        doc.text(formatAmount(price), 157, y + 7, {
-          align: 'right',
-        })
+        doc.text(String(quantity), 123, y + 7, { align: 'right' })
+        doc.text(formatAmount(price), 157, y + 7, { align: 'right' })
 
         doc.setFont('helvetica', 'bold')
         doc.text(
@@ -702,7 +748,6 @@ function App() {
         doc.line(margin, y, pageWidth - margin, y)
       })
 
-      // Total section
       if (y + 35 > pageHeight - 28) {
         y = startNewPage()
       }
@@ -732,7 +777,6 @@ function App() {
         { align: 'right' }
       )
 
-      // Order summary note
       y += 25
 
       if (y < pageHeight - 30) {
@@ -747,7 +791,6 @@ function App() {
         )
       }
 
-      // Add footer to all pages
       const totalPages = doc.internal.getNumberOfPages()
 
       for (let page = 1; page <= totalPages; page++) {
@@ -1090,6 +1133,72 @@ function App() {
               </button>
             </form>
 
+            {orderConfirmation && (
+              <div
+                style={{
+                  background: '#fff',
+                  border: '1px solid #e5e0d5',
+                  borderRadius: '10px',
+                  padding: '20px',
+                  marginTop: '20px',
+                }}
+              >
+                <h3 style={{ color: '#193b30' }}>
+                  Your order has been placed!
+                </h3>
+
+                <p style={{ marginTop: '10px' }}>
+                  Order ID: <b>{orderConfirmation.orderId}</b>
+                </p>
+
+                <p style={{ marginTop: '8px' }}>
+                  Payment method:{' '}
+                  <b>
+                    {orderConfirmation.paymentMethod === 'COD'
+                      ? 'Cash on Delivery'
+                      : 'WhatsApp Payment'}
+                  </b>
+                </p>
+
+                <p style={{ marginTop: '8px' }}>
+                  Payment status:{' '}
+                  <b>{orderConfirmation.paymentStatus || 'UNPAID'}</b>
+                </p>
+
+                {orderConfirmation.paymentMethod === 'WHATSAPP' && (
+                  <a
+                    href={orderConfirmation.paymentLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="button button-dark"
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'center',
+                      marginTop: '15px',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    Contact us on WhatsApp for payment
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackingOrderId(orderConfirmation.orderId)
+                    setOrderConfirmation(null)
+                    document
+                      .getElementById('tracking')
+                      ?.scrollIntoView({ behavior: 'smooth' })
+                  }}
+                  className="button button-gold"
+                  style={{ marginTop: '12px' }}
+                >
+                  Track this order
+                </button>
+              </div>
+            )}
+
             {trackingMessage && (
               <p
                 role="status"
@@ -1148,6 +1257,33 @@ function App() {
                 <p style={{ margin: '16px 0', color: '#555' }}>
                   Order date: {formatOrderDate(trackedOrder.orderDate)}
                 </p>
+
+                <div
+                  style={{
+                    background: '#f6f3eb',
+                    padding: '15px',
+                    borderRadius: '8px',
+                    marginBottom: '22px',
+                  }}
+                >
+                  <p style={{ color: '#555', marginBottom: '8px' }}>
+                    Payment method:{' '}
+                    <b style={{ color: '#193b30' }}>
+                      {trackedOrder.paymentMethod === 'COD'
+                        ? 'Cash on Delivery'
+                        : trackedOrder.paymentMethod === 'WHATSAPP'
+                          ? 'WhatsApp Payment'
+                          : 'Not available'}
+                    </b>
+                  </p>
+
+                  <p style={{ color: '#555' }}>
+                    Payment status:{' '}
+                    <b style={{ color: '#98743b' }}>
+                      {trackedOrder.paymentStatus || 'UNPAID'}
+                    </b>
+                  </p>
+                </div>
 
                 <h3 style={{ color: '#193b30', marginBottom: '18px' }}>
                   Order Progress
@@ -1587,6 +1723,102 @@ function App() {
                     rows="3"
                     required
                   />
+
+                  {/* PAYMENT METHOD SELECTOR */}
+                  <div
+                    style={{
+                      margin: '12px 0',
+                      padding: '16px',
+                      background: '#f6f3eb',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    <h4
+                      style={{
+                        color: '#193b30',
+                        marginBottom: '12px',
+                      }}
+                    >
+                      Choose Payment Method
+                    </h4>
+
+                    <label
+                      style={{
+                        display: 'flex',
+                        gap: '10px',
+                        alignItems: 'center',
+                        marginBottom: '14px',
+                        cursor: 'pointer',
+                        width: '100%',
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value="COD"
+                        checked={paymentMethod === 'COD'}
+                        onChange={() => setPaymentMethod('COD')}
+                        style={{
+                          width: '18px',
+                          minWidth: '18px',
+                          height: '18px',
+                          margin: 0,
+                          flex: '0 0 18px',
+                        }}
+                      />
+
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <b>Cash on Delivery</b>
+                        <small
+                          style={{
+                            display: 'block',
+                            color: '#777',
+                            marginTop: '3px',
+                          }}
+                        >
+                          Pay when your order is delivered.
+                        </small>
+                      </span>
+                    </label>
+
+                    <label
+                      style={{
+                        display: 'flex',
+                        gap: '10px',
+                        alignItems: 'center',
+                        cursor: 'pointer',
+                        width: '100%',
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value="WHATSAPP"
+                        checked={paymentMethod === 'WHATSAPP'}
+                        onChange={() => setPaymentMethod('WHATSAPP')}
+                        style={{
+                          width: '18px',
+                          minWidth: '18px',
+                          height: '18px',
+                          margin: 0,
+                          flex: '0 0 18px',
+                        }}
+                      />
+
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <b>Pay through WhatsApp</b>
+                        <small
+                          style={{
+                            display: 'block',
+                            color: '#777',
+                            marginTop: '3px',
+                          }}
+                        >
+                          Arrange UPI or bank transfer with our team.
+                        </small>
+                      </span>
+                    </label>
+                  </div>
 
                   <button
                     className="button button-dark"
