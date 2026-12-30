@@ -590,7 +590,7 @@ function Admin() {
 
     try {
       const payload = getProductPayload()
-      delete payload.stockQuantity
+      //delete payload.stockQuantity
 
       await axios.put(`${API}/products/${editing}`, payload, { headers })
 
