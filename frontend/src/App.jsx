@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from 'react'
 import { getProducts, placeOrder } from './api'
 import Admin from './Admin'
@@ -366,7 +367,6 @@ function App() {
         `ORDER CONFIRMED!\n\nYour wholesale order has been confirmed successfully.\nOrder ID: ${savedOrder.id}`
       )
 
-      // Keep the order ID available for tracking
       setTrackingOrderId(savedOrder.id || '')
       setTrackingPhone(customerPhone.trim())
 
@@ -406,6 +406,120 @@ function App() {
       dateStyle: 'medium',
       timeStyle: 'short',
     })
+  }
+
+  function OrderTimeline({ status }) {
+    const normalizedStatus = String(status || '').toUpperCase()
+
+    const steps = [
+      {
+        label: 'Order Placed',
+        description: 'Your order has been received.',
+      },
+      {
+        label: 'Order Confirmed',
+        description: 'Your wholesale order has been confirmed.',
+      },
+      {
+        label: 'Order Completed',
+        description: 'Your order has been completed successfully.',
+      },
+    ]
+
+    const currentStep =
+      normalizedStatus === 'COMPLETED'
+        ? 2
+        : normalizedStatus === 'CONFIRMED'
+          ? 1
+          : 0
+
+    if (normalizedStatus === 'CANCELLED') {
+      return (
+        <div
+          style={{
+            padding: '20px',
+            background: '#fff1ef',
+            borderRadius: '8px',
+            color: '#a13b32',
+            fontWeight: 700,
+            marginBottom: '25px',
+          }}
+        >
+          ✕ Your order has been cancelled.
+        </div>
+      )
+    }
+
+    return (
+      <div style={{ marginBottom: '30px' }}>
+        {steps.map((step, index) => {
+          const completed = index <= currentStep
+
+          return (
+            <div
+              key={step.label}
+              style={{
+                display: 'flex',
+                gap: '15px',
+                alignItems: 'flex-start',
+                minHeight: '75px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  width: '28px',
+                  flexShrink: 0,
+                }}
+              >
+                <div
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '50%',
+                    background: completed ? '#193b30' : '#e5e0d5',
+                    color: '#fff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: 700,
+                  }}
+                >
+                  {completed ? '✓' : index + 1}
+                </div>
+
+                {index !== steps.length - 1 && (
+                  <div
+                    style={{
+                      width: '2px',
+                      height: '45px',
+                      background: index < currentStep ? '#193b30' : '#e5e0d5',
+                    }}
+                  />
+                )}
+              </div>
+
+              <div>
+                <b style={{ color: completed ? '#193b30' : '#999' }}>
+                  {step.label}
+                </b>
+                <p
+                  style={{
+                    color: '#777',
+                    fontSize: '13px',
+                    marginTop: '4px',
+                  }}
+                >
+                  {step.description}
+                </p>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    )
   }
 
   return (
@@ -660,7 +774,14 @@ function App() {
 
                   <div>
                     <small style={{ color: '#777' }}>ORDER STATUS</small>
-                    <h3 style={{ color: '#98743b' }}>
+                    <h3
+                      style={{
+                        color:
+                          String(trackedOrder.status).toUpperCase() === 'CANCELLED'
+                            ? '#b23b32'
+                            : '#98743b',
+                      }}
+                    >
                       {trackedOrder.status}
                     </h3>
                   </div>
@@ -669,6 +790,12 @@ function App() {
                 <p style={{ margin: '16px 0', color: '#555' }}>
                   Order date: {formatOrderDate(trackedOrder.orderDate)}
                 </p>
+
+                <h3 style={{ color: '#193b30', marginBottom: '18px' }}>
+                  Order Progress
+                </h3>
+
+                <OrderTimeline status={trackedOrder.status} />
 
                 <h3 style={{ color: '#193b30', marginBottom: '12px' }}>
                   Ordered Products
