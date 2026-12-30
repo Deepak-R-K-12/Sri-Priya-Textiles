@@ -92,6 +92,11 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/", "/error").permitAll()
+                .requestMatchers(
+    "/swagger-ui.html",
+    "/swagger-ui/**",
+    "/v3/api-docs/**"
+).permitAll()
                 .requestMatchers("/api/health").permitAll()
                 .requestMatchers("/api/admin/login").permitAll()
 
