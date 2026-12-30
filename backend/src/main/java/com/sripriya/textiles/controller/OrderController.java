@@ -91,6 +91,44 @@ public class OrderController {
 
         String currentStatus = order.getStatus();
 
+        // PENDING orders can be cancelled or confirmed by admin.
+        if ("PENDING".equals(currentStatus)) {
+
+            if ("CANCELLED".equals(newStatus)) {
+
+                Query pendingQuery = new Query(
+                    Criteria.where("_id").is(orderId)
+                            .and("status").is("PENDING")
+                );
+
+                UpdateResult result = mongoTemplate.updateFirst(
+                    pendingQuery,
+                    new Update().set("status", "CANCELLED"),
+                    CustomerOrder.class
+                );
+
+                if (result.getModifiedCount() == 0) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT)
+                            .body("Order was already changed. Refresh the page.");
+                }
+
+                order.setStatus("CANCELLED");
+                return ResponseEntity.ok(order);
+            }
+
+            if ("CONFIRMED".equals(newStatus)) {
+                return confirmPendingOrder(order);
+            }
+
+            return ResponseEntity.badRequest()
+                    .body("Pending orders can only be confirmed or cancelled.");
+        }
+
+        if ("CONFIRMING".equals(currentStatus)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body("This order is currently being confirmed. Please refresh.");
+        }
+
         if ("CANCELLED".equals(currentStatus)) {
             if ("CANCELLED".equals(newStatus)) {
                 return ResponseEntity.ok(order);
@@ -103,17 +141,6 @@ public class OrderController {
         if ("COMPLETED".equals(currentStatus)) {
             return ResponseEntity.badRequest()
                     .body("A completed order cannot be changed.");
-        }
-
-        if ("PENDING".equals(currentStatus)) {
-
-            if ("CANCELLED".equals(newStatus)) {
-                order.setStatus("CANCELLED");
-                return ResponseEntity.ok(orderRepository.save(order));
-            }
-
-            return ResponseEntity.badRequest()
-                    .body("Pending orders cannot be confirmed or completed without stock reservation.");
         }
 
         if (!"CONFIRMED".equals(currentStatus)) {
@@ -135,10 +162,8 @@ public class OrderController {
             );
 
             if (result.getModifiedCount() == 0) {
-                throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Order was already changed. Please refresh the order list."
-                );
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body("Order was already changed. Please refresh.");
             }
 
             order.setStatus("COMPLETED");
@@ -157,43 +182,167 @@ public class OrderController {
         );
 
         if (cancelled.getModifiedCount() == 0) {
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "Order was already changed. Please refresh the order list."
-            );
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body("Order was already changed. Please refresh.");
         }
 
-        if (order.getItems() != null) {
+        // Restore ready stock when a confirmed order is cancelled.
+        restoreReservedStock(order.getItems());
 
-            for (CustomerOrder.OrderItem item : order.getItems()) {
+        order.setStatus("CANCELLED");
+        return ResponseEntity.ok(order);
+    }
 
-                if ("READY_STOCK".equalsIgnoreCase(item.getSupplyType())) {
+    private ResponseEntity<?> confirmPendingOrder(CustomerOrder order) {
 
-                    Query productQuery = new Query(
-                        Criteria.where("_id").is(item.getProductId())
+        String orderId = order.getId();
+
+        // Claim the order so two admin requests cannot confirm it together.
+        Query pendingQuery = new Query(
+            Criteria.where("_id").is(orderId)
+                    .and("status").is("PENDING")
+        );
+
+        UpdateResult claimed = mongoTemplate.updateFirst(
+            pendingQuery,
+            new Update().set("status", "CONFIRMING"),
+            CustomerOrder.class
+        );
+
+        if (claimed.getModifiedCount() == 0) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body("Order was already changed. Please refresh.");
+        }
+
+        List<CustomerOrder.OrderItem> deductedItems = new ArrayList<>();
+
+        try {
+
+            if (order.getItems() != null) {
+
+                for (CustomerOrder.OrderItem item : order.getItems()) {
+
+                    if (!"READY_STOCK".equalsIgnoreCase(item.getSupplyType())) {
+                        continue;
+                    }
+
+                    Query stockQuery = new Query(
+                        new Criteria().andOperator(
+                            Criteria.where("_id").is(item.getProductId()),
+                            Criteria.where("active").is(true),
+                            Criteria.where("available").ne(false),
+                            new Criteria().orOperator(
+                                Criteria.where("supplyType").is("READY_STOCK"),
+                                Criteria.where("supplyType").is(null)
+                            ),
+                            Criteria.where("stockQuantity")
+                                    .gte(item.getQuantity())
+                        )
                     );
 
-                    UpdateResult restored = mongoTemplate.updateFirst(
-                        productQuery,
+                    UpdateResult deducted = mongoTemplate.updateFirst(
+                        stockQuery,
                         new Update().inc(
                             "stockQuantity",
-                            item.getQuantity()
+                            -item.getQuantity()
                         ),
                         Product.class
                     );
 
-                    if (restored.getMatchedCount() == 0) {
-                        throw new IllegalStateException(
-                            "Could not restore stock for "
-                            + item.getProductName()
+                    if (deducted.getModifiedCount() == 0) {
+
+                        // Restore any stock already deducted for this order.
+                        restoreReservedStock(deductedItems);
+
+                        mongoTemplate.updateFirst(
+                            new Query(
+                                Criteria.where("_id").is(orderId)
+                                        .and("status").is("CONFIRMING")
+                            ),
+                            new Update().set("status", "PENDING"),
+                            CustomerOrder.class
                         );
+
+                        return ResponseEntity.status(HttpStatus.CONFLICT)
+                                .body("Insufficient stock or product unavailable: "
+                                        + item.getProductName()
+                                        + ". Order remains PENDING.");
                     }
+
+                    deductedItems.add(item);
                 }
             }
+
+            // Confirm only after all required stock has been deducted.
+            UpdateResult confirmed = mongoTemplate.updateFirst(
+                new Query(
+                    Criteria.where("_id").is(orderId)
+                            .and("status").is("CONFIRMING")
+                ),
+                new Update().set("status", "CONFIRMED"),
+                CustomerOrder.class
+            );
+
+            if (confirmed.getModifiedCount() == 0) {
+                restoreReservedStock(deductedItems);
+
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body("Could not confirm order. Please refresh.");
+            }
+
+            order.setStatus("CONFIRMED");
+            return ResponseEntity.ok(order);
+
+        } catch (RuntimeException exception) {
+
+            // Attempt to restore stock if confirmation encounters an error.
+            restoreReservedStock(deductedItems);
+
+            mongoTemplate.updateFirst(
+                new Query(
+                    Criteria.where("_id").is(orderId)
+                            .and("status").is("CONFIRMING")
+                ),
+                new Update().set("status", "PENDING"),
+                CustomerOrder.class
+            );
+
+            throw exception;
+        }
+    }
+
+    private void restoreReservedStock(
+            List<CustomerOrder.OrderItem> items) {
+
+        if (items == null) {
+            return;
         }
 
-        order.setStatus("CANCELLED");
-        return ResponseEntity.ok(order);
+        for (CustomerOrder.OrderItem item : items) {
+
+            if (!"READY_STOCK".equalsIgnoreCase(item.getSupplyType())) {
+                continue;
+            }
+
+            Query productQuery = new Query(
+                Criteria.where("_id").is(item.getProductId())
+            );
+
+            UpdateResult restored = mongoTemplate.updateFirst(
+                productQuery,
+                new Update().inc(
+                    "stockQuantity",
+                    item.getQuantity()
+                ),
+                Product.class
+            );
+
+            if (restored.getMatchedCount() == 0) {
+                throw new IllegalStateException(
+                    "Could not restore stock for " + item.getProductName()
+                );
+            }
+        }
     }
 
     @PostMapping("/track")
@@ -226,7 +375,6 @@ public class OrderController {
 
         if (order.getItems() != null) {
             for (CustomerOrder.OrderItem item : order.getItems()) {
-
                 items.add(new TrackingItem(
                         item.getProductName(),
                         item.getQuantity(),
@@ -270,7 +418,6 @@ public class OrderController {
                     .body("Please provide valid buyer details and order items.");
         }
 
-        // Validate payment method
         if (request.paymentMethod() == null
                 || !VALID_PAYMENT_METHODS.contains(
                     request.paymentMethod().trim().toUpperCase())) {
@@ -395,47 +542,10 @@ public class OrderController {
                     .body("Invalid order total.");
         }
 
-        // Atomically deduct stock only when sufficient stock exists.
-        for (CustomerOrder.OrderItem item : orderItems) {
-
-            if ("READY_STOCK".equals(item.getSupplyType())) {
-
-                Query stockQuery = new Query(
-                    new Criteria().andOperator(
-                        Criteria.where("_id").is(item.getProductId()),
-                        Criteria.where("active").is(true),
-                        Criteria.where("available").ne(false),
-                        new Criteria().orOperator(
-                            Criteria.where("supplyType").is("READY_STOCK"),
-                            Criteria.where("supplyType").is(null)
-                        ),
-                        Criteria.where("stockQuantity")
-                                .gte(item.getQuantity())
-                    )
-                );
-
-                UpdateResult deducted = mongoTemplate.updateFirst(
-                    stockQuery,
-                    new Update().inc(
-                        "stockQuantity",
-                        -item.getQuantity()
-                    ),
-                    Product.class
-                );
-
-                if (deducted.getModifiedCount() == 0) {
-                    throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Insufficient stock or product unavailable: "
-                        + item.getProductName()
-                    );
-                }
-            }
-        }
-
+        // No stock is deducted when the customer places an order.
         order.setItems(orderItems);
         order.setTotalAmount(total);
-        order.setStatus("CONFIRMED");
+        order.setStatus("PENDING");
         order.setOrderDate(LocalDateTime.now());
 
         CustomerOrder savedOrder = orderRepository.save(order);
