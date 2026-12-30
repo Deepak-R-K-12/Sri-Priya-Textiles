@@ -304,6 +304,10 @@ const styles = `
   background: #f0eee7;
   color: #394b40;
 }
+.admin-btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
 .admin-actions {
   display: flex;
   gap: 7px;
@@ -385,15 +389,8 @@ const styles = `
 .admin-pill.CONFIRMED { background: #e6effb; color: #315e94; }
 .admin-pill.COMPLETED { background: #e3f2e7; color: #28613c; }
 .admin-pill.CANCELLED { background: #f8e6e3; color: #a43d34; }
-
-.admin-pill.UNPAID {
-  background: #fff0d8;
-  color: #94651e;
-}
-.admin-pill.PAID {
-  background: #e3f2e7;
-  color: #28613c;
-}
+.admin-pill.UNPAID { background: #fff0d8; color: #94651e; }
+.admin-pill.PAID { background: #e3f2e7; color: #28613c; }
 
 .admin-login-page {
   min-height: 100vh;
@@ -459,6 +456,13 @@ const styles = `
   border-radius: 3px;
   font-size: 11px;
 }
+.admin-call-link {
+  display: inline-block;
+  margin-top: 7px;
+  color: #28613c;
+  font-size: 11px;
+  font-weight: 700;
+}
 @media(max-width:900px) {
   .admin-sidebar { width: 205px; }
   .admin-content { padding: 22px; }
@@ -518,6 +522,7 @@ function Admin() {
   const loadData = async (authToken = token) => {
     setLoading(true)
     setError('')
+
     try {
       const authHeaders = {
         Authorization: `Bearer ${authToken}`,
@@ -599,6 +604,7 @@ function Admin() {
 
   const updateField = event => {
     const { name, value, type, checked } = event.target
+
     setForm(previous => ({
       ...previous,
       [name]: type === 'checkbox'
@@ -628,9 +634,7 @@ function Admin() {
     }
 
     try {
-      const payload = getProductPayload()
-
-      await axios.put(`${API}/products/${editing}`, payload, { headers })
+      await axios.put(`${API}/products/${editing}`, getProductPayload(), { headers })
 
       setMessage('Product updated successfully.')
       setEditing(null)
@@ -690,7 +694,24 @@ function Admin() {
 
   const updateOrderStatus = async order => {
     const orderId = getId(order)
-    const newStatus = statusChanges[orderId] || order.status
+    const newStatus = statusChanges[orderId]
+
+    if (!newStatus || newStatus === order.status) return
+
+    if (
+      newStatus === 'CONFIRMED' &&
+      order.status === 'PENDING' &&
+      !window.confirm('Have you contacted the buyer and verified this order? Confirming will deduct available stock.')
+    ) {
+      return
+    }
+
+    if (
+      newStatus === 'CANCELLED' &&
+      !window.confirm('Are you sure you want to cancel this order?')
+    ) {
+      return
+    }
 
     setSavingOrder(orderId)
     setError('')
@@ -702,10 +723,20 @@ function Admin() {
         { status: newStatus },
         { headers },
       )
-      setMessage('Order status updated successfully.')
+
+      setMessage(
+        newStatus === 'CONFIRMED'
+          ? 'Order confirmed. Required ready stock has been deducted.'
+          : `Order status changed to ${newStatus}.`
+      )
+
       await loadData()
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to update order status.')
+      setError(
+        err.response?.data?.message ||
+        err.response?.data ||
+        'Unable to update order status.'
+      )
     } finally {
       setSavingOrder(null)
     }
@@ -730,6 +761,7 @@ function Admin() {
   const renderOrderId = orderId => (
     <div>
       <div className="admin-order-id">{String(orderId || '-')}</div>
+
       {orderId && (
         <button
           type="button"
@@ -746,7 +778,12 @@ function Admin() {
     <div className="admin-panel">
       <div className="admin-panel-header">
         <h3>{editing ? 'Edit Product' : 'Add New Product'}</h3>
-        <button className="admin-btn admin-btn-light" type="button" onClick={closeForm}>
+
+        <button
+          className="admin-btn admin-btn-light"
+          type="button"
+          onClick={closeForm}
+        >
           Close
         </button>
       </div>
@@ -870,7 +907,12 @@ function Admin() {
             <button className="admin-btn admin-btn-primary" type="submit">
               {editing ? 'Save Changes' : 'Add Product'}
             </button>
-            <button className="admin-btn admin-btn-light" type="button" onClick={closeForm}>
+
+            <button
+              className="admin-btn admin-btn-light"
+              type="button"
+              onClick={closeForm}
+            >
               Cancel
             </button>
           </div>
@@ -892,10 +934,12 @@ function Admin() {
           <span>Total Products</span>
           <strong>{products.length}</strong>
         </div>
+
         <div className="admin-stat">
           <span>Total Orders</span>
           <strong>{orders.length}</strong>
         </div>
+
         <div className="admin-stat">
           <span>Pending Orders</span>
           <strong>{pendingOrders}</strong>
@@ -905,7 +949,11 @@ function Admin() {
       <div className="admin-panel">
         <div className="admin-panel-header">
           <h3>Recent Orders</h3>
-          <button className="admin-btn admin-btn-light" onClick={() => setPage('orders')}>
+
+          <button
+            className="admin-btn admin-btn-light"
+            onClick={() => setPage('orders')}
+          >
             View All Orders
           </button>
         </div>
@@ -924,6 +972,7 @@ function Admin() {
                   <th>Status</th>
                 </tr>
               </thead>
+
               <tbody>
                 {orders.slice(0, 5).map(order => (
                   <tr key={getId(order)}>
@@ -947,78 +996,82 @@ function Admin() {
   )
 
   const renderProducts = () => (
-    <>
-      <div className="admin-panel">
-        <div className="admin-panel-header">
-          <h3>Wholesale Product Catalogue</h3>
-          <button className="admin-btn admin-btn-gold" onClick={openAddForm}>
-            + Add Product
-          </button>
-        </div>
+    <div className="admin-panel">
+      <div className="admin-panel-header">
+        <h3>Wholesale Product Catalogue</h3>
 
-        {showAddForm && renderProductForm()}
-
-        {products.length === 0 ? (
-          <div className="admin-empty">No products found.</div>
-        ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Category</th>
-                  <th>Wholesale Price</th>
-                  <th>MOQ</th>
-                  <th>Stock</th>
-                  <th>Supply</th>
-                  <th>Availability</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {products.map(product => (
-                  <tr key={getId(product)}>
-                    <td>
-                      <strong>{product.name}</strong>
-                      <div style={{ color: '#858a82', fontSize: 10, marginTop: 4 }}>
-                        {product.unit || 'piece'}
-                      </div>
-                    </td>
-                    <td>{product.category}</td>
-                    <td><strong>{money(product.wholesalePrice ?? product.price)}</strong></td>
-                    <td>{product.minimumOrderQuantity || 1}</td>
-                    <td>{product.stockQuantity ?? 0}</td>
-                    <td>{product.supplyType || 'READY_STOCK'}</td>
-                    <td>
-                      <span className={`admin-pill ${product.available && product.active ? 'COMPLETED' : 'CANCELLED'}`}>
-                        {product.available && product.active ? 'Available' : 'Unavailable'}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="admin-actions">
-                        <button
-                          className="admin-btn admin-btn-light"
-                          onClick={() => startEdit(product)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          className="admin-btn admin-btn-danger"
-                          disabled={deletingProduct === getId(product)}
-                          onClick={() => deleteProduct(product)}
-                        >
-                          {deletingProduct === getId(product) ? 'Deleting...' : 'Delete'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <button className="admin-btn admin-btn-gold" onClick={openAddForm}>
+          + Add Product
+        </button>
       </div>
-    </>
+
+      {showAddForm && renderProductForm()}
+
+      {products.length === 0 ? (
+        <div className="admin-empty">No products found.</div>
+      ) : (
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Category</th>
+                <th>Wholesale Price</th>
+                <th>MOQ</th>
+                <th>Stock</th>
+                <th>Supply</th>
+                <th>Availability</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {products.map(product => (
+                <tr key={getId(product)}>
+                  <td>
+                    <strong>{product.name}</strong>
+                    <div style={{ color: '#858a82', fontSize: 10, marginTop: 4 }}>
+                      {product.unit || 'piece'}
+                    </div>
+                  </td>
+
+                  <td>{product.category}</td>
+                  <td><strong>{money(product.wholesalePrice ?? product.price)}</strong></td>
+                  <td>{product.minimumOrderQuantity || 1}</td>
+                  <td>{product.stockQuantity ?? 0}</td>
+                  <td>{product.supplyType || 'READY_STOCK'}</td>
+
+                  <td>
+                    <span className={`admin-pill ${product.available && product.active ? 'COMPLETED' : 'CANCELLED'}`}>
+                      {product.available && product.active ? 'Available' : 'Unavailable'}
+                    </span>
+                  </td>
+
+                  <td>
+                    <div className="admin-actions">
+                      <button
+                        className="admin-btn admin-btn-light"
+                        onClick={() => startEdit(product)}
+                      >
+                        Edit
+                      </button>
+
+                      <button
+                        className="admin-btn admin-btn-danger"
+                        disabled={deletingProduct === getId(product)}
+                        onClick={() => deleteProduct(product)}
+                      >
+                        {deletingProduct === getId(product) ? 'Deleting...' : 'Delete'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   )
 
   const renderOrders = () => (
@@ -1048,10 +1101,20 @@ function Admin() {
                 <th>Update</th>
               </tr>
             </thead>
+
             <tbody>
               {orders.map(order => {
                 const orderId = getId(order)
-                const currentStatus = statusChanges[orderId] || order.status || 'PENDING'
+                const orderStatus = order.status || 'PENDING'
+                const currentStatus =
+                  statusChanges[orderId] || orderStatus
+
+                const allowedStatuses =
+                  orderStatus === 'PENDING'
+                    ? ['PENDING', 'CONFIRMED', 'CANCELLED']
+                    : orderStatus === 'CONFIRMED'
+                      ? ['CONFIRMED', 'COMPLETED', 'CANCELLED']
+                      : [orderStatus]
 
                 const paymentMethod =
                   order.paymentMethod === 'COD'
@@ -1062,18 +1125,37 @@ function Admin() {
 
                 const paymentStatus = order.paymentStatus || 'UNPAID'
 
+                const actionLabel = {
+                  CONFIRMED: 'Confirm Order',
+                  COMPLETED: 'Mark Completed',
+                  CANCELLED: 'Cancel Order',
+                }
+
                 return (
                   <tr key={orderId}>
                     <td>{renderOrderId(orderId)}</td>
+
                     <td>
                       <strong>{order.customerName || 'Customer'}</strong>
+
                       <div style={{ color: '#858a82', marginTop: 5 }}>
                         {order.customerPhone || '-'}
                       </div>
+
+                      {order.customerPhone && (
+                        <a
+                          className="admin-call-link"
+                          href={`tel:${order.customerPhone}`}
+                        >
+                          ☎ Call Buyer
+                        </a>
+                      )}
                     </td>
+
                     <td style={{ maxWidth: 180 }}>
                       {order.customerAddress || '-'}
                     </td>
+
                     <td>
                       {Array.isArray(order.items)
                         ? order.items.map((item, index) => (
@@ -1085,6 +1167,7 @@ function Admin() {
                           ))
                         : '-'}
                     </td>
+
                     <td>
                       <strong>{money(order.totalAmount ?? order.total)}</strong>
                     </td>
@@ -1098,34 +1181,53 @@ function Admin() {
                     </td>
 
                     <td>
-                      <span className={`admin-pill ${order.status}`}>
-                        {order.status || 'PENDING'}
+                      <span className={`admin-pill ${orderStatus}`}>
+                        {orderStatus}
                       </span>
                     </td>
+
                     <td>
-                      <div style={{ display: 'grid', gap: 8 }}>
-                        <select
-                          className="admin-order-select"
-                          value={currentStatus}
-                          onChange={event =>
-                            setStatusChanges(previous => ({
-                              ...previous,
-                              [orderId]: event.target.value,
-                            }))
-                          }
-                        >
-                          {statuses.map(status => (
-                            <option key={status} value={status}>{status}</option>
-                          ))}
-                        </select>
-                        <button
-                          className="admin-btn admin-btn-primary"
-                          disabled={savingOrder === orderId}
-                          onClick={() => updateOrderStatus(order)}
-                        >
-                          {savingOrder === orderId ? 'Saving...' : 'Update'}
-                        </button>
-                      </div>
+                      {allowedStatuses.length > 1 ? (
+                        <div style={{ display: 'grid', gap: 8 }}>
+                          <select
+                            className="admin-order-select"
+                            value={currentStatus}
+                            onChange={event =>
+                              setStatusChanges(previous => ({
+                                ...previous,
+                                [orderId]: event.target.value,
+                              }))
+                            }
+                          >
+                            {allowedStatuses.map(status => (
+                              <option key={status} value={status}>
+                                {status}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            className={`admin-btn ${
+                              currentStatus === 'CANCELLED'
+                                ? 'admin-btn-danger'
+                                : 'admin-btn-primary'
+                            }`}
+                            disabled={
+                              savingOrder === orderId ||
+                              currentStatus === orderStatus
+                            }
+                            onClick={() => updateOrderStatus(order)}
+                          >
+                            {savingOrder === orderId
+                              ? 'Saving...'
+                              : actionLabel[currentStatus] || 'Update'}
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ color: '#858a82', fontSize: 11 }}>
+                          No further action
+                        </span>
+                      )}
                     </td>
                   </tr>
                 )
@@ -1141,6 +1243,7 @@ function Admin() {
     return (
       <>
         <style>{styles}</style>
+
         <div className="admin-login-page">
           <form className="admin-login-card" onSubmit={login}>
             <div className="admin-login-logo">SP</div>
@@ -1201,19 +1304,30 @@ function Admin() {
           <nav className="admin-nav">
             <button
               className={page === 'dashboard' ? 'active' : ''}
-              onClick={() => { setPage('dashboard'); setShowAddForm(false) }}
+              onClick={() => {
+                setPage('dashboard')
+                setShowAddForm(false)
+              }}
             >
               ◈ &nbsp; Dashboard
             </button>
+
             <button
               className={page === 'products' ? 'active' : ''}
-              onClick={() => { setPage('products'); setShowAddForm(false) }}
+              onClick={() => {
+                setPage('products')
+                setShowAddForm(false)
+              }}
             >
               ◫ &nbsp; Products
             </button>
+
             <button
               className={page === 'orders' ? 'active' : ''}
-              onClick={() => { setPage('orders'); setShowAddForm(false) }}
+              onClick={() => {
+                setPage('orders')
+                setShowAddForm(false)
+              }}
             >
               ▤ &nbsp; Orders
             </button>
@@ -1230,7 +1344,12 @@ function Admin() {
               <h1>{titles[page]}</h1>
               <p>Manage your Sri Priya Textiles wholesale business</p>
             </div>
-            <button className="admin-refresh" onClick={refreshData} disabled={loading}>
+
+            <button
+              className="admin-refresh"
+              onClick={refreshData}
+              disabled={loading}
+            >
               {loading ? 'Loading...' : '↻ Refresh'}
             </button>
           </header>
