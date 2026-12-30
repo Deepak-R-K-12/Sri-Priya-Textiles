@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from 'react'
 import { getProducts, placeOrder } from './api'
 import Admin from './Admin'
@@ -27,11 +26,7 @@ function stockQuantity(product) {
 
 function isProductAvailable(product) {
   if (product.available === false) return false
-
-  if (isReadyStock(product) && stockQuantity(product) <= 0) {
-    return false
-  }
-
+  if (isReadyStock(product) && stockQuantity(product) <= 0) return false
   return true
 }
 
@@ -101,6 +96,10 @@ const WHATSAPP_MESSAGE =
 const WHATSAPP_LINK =
   `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`
 
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL ||
+  'https://sri-priya-textiles-api.onrender.com/api'
+
 function App() {
   if (window.location.pathname === '/admin') {
     return <Admin />
@@ -121,6 +120,13 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  // Order tracking states
+  const [trackingOrderId, setTrackingOrderId] = useState('')
+  const [trackingPhone, setTrackingPhone] = useState('')
+  const [trackingLoading, setTrackingLoading] = useState(false)
+  const [trackingMessage, setTrackingMessage] = useState('')
+  const [trackedOrder, setTrackedOrder] = useState(null)
+
   async function refreshProducts() {
     try {
       const data = await getProducts()
@@ -128,6 +134,50 @@ function App() {
       setError('')
     } catch (err) {
       console.error('Product loading failed:', err)
+    }
+  }
+
+  // Track an order using its ID and registered phone number
+  async function trackOrder(event) {
+    event.preventDefault()
+
+    if (trackingLoading) return
+
+    setTrackingLoading(true)
+    setTrackingMessage('')
+    setTrackedOrder(null)
+
+    try {
+      const response = await fetch(`${API_BASE}/orders/track`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          orderId: trackingOrderId.trim(),
+          customerPhone: trackingPhone.trim(),
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          data.message ||
+          data.detail ||
+          'Order not found. Please check your Order ID and phone number.'
+        )
+      }
+
+      setTrackedOrder(data)
+      setTrackingMessage('Order details found successfully.')
+    } catch (err) {
+      console.error('Order tracking failed:', err)
+      setTrackingMessage(
+        err.message || 'Unable to track your order. Please try again.'
+      )
+    } finally {
+      setTrackingLoading(false)
     }
   }
 
@@ -316,6 +366,10 @@ function App() {
         `ORDER CONFIRMED!\n\nYour wholesale order has been confirmed successfully.\nOrder ID: ${savedOrder.id}`
       )
 
+      // Keep the order ID available for tracking
+      setTrackingOrderId(savedOrder.id || '')
+      setTrackingPhone(customerPhone.trim())
+
       setCart({})
       setCartOpen(false)
       setCustomerName('')
@@ -341,6 +395,19 @@ function App() {
     }
   }
 
+  function formatOrderDate(value) {
+    if (!value) return 'Date not available'
+
+    const date = new Date(value)
+
+    if (Number.isNaN(date.getTime())) return value
+
+    return date.toLocaleString('en-IN', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    })
+  }
+
   return (
     <div className="site-shell">
       <div className="announcement">
@@ -359,6 +426,7 @@ function App() {
         <nav className="main-nav">
           <a href="#home">Home</a>
           <a href="#shop">Collections</a>
+          <a href="#tracking">Track Order</a>
           <a href="#about">Our Story</a>
           <a href="#contact">Contact</a>
         </nav>
@@ -458,6 +526,205 @@ function App() {
               <b>Ready or made to order</b>
               <small>Availability shown on each product</small>
             </p>
+          </div>
+        </section>
+
+        {/* CUSTOMER ORDER TRACKING */}
+        <section
+          id="tracking"
+          style={{
+            padding: '75px 7%',
+            background: '#f6f3eb',
+          }}
+        >
+          <div
+            style={{
+              maxWidth: '850px',
+              margin: '0 auto',
+            }}
+          >
+            <p className="eyebrow">ORDER UPDATES</p>
+
+            <h2
+              style={{
+                fontFamily: 'Playfair Display, serif',
+                fontSize: 'clamp(30px, 4vw, 46px)',
+                color: '#193b30',
+                marginBottom: '12px',
+              }}
+            >
+              Track your <em>wholesale order.</em>
+            </h2>
+
+            <p style={{ color: '#68736b', marginBottom: '28px' }}>
+              Enter your Order ID and the 10-digit phone number registered
+              with your order to check its latest status.
+            </p>
+
+            <form
+              onSubmit={trackOrder}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '15px',
+                background: '#fff',
+                padding: '25px',
+                borderRadius: '12px',
+                boxShadow: '0 8px 30px rgba(0,0,0,0.05)',
+              }}
+            >
+              <input
+                type="text"
+                placeholder="Enter full Order ID"
+                value={trackingOrderId}
+                onChange={(event) => setTrackingOrderId(event.target.value)}
+                required
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  border: '1px solid #ddd',
+                  borderRadius: '6px',
+                  minWidth: 0,
+                }}
+              />
+
+              <input
+                type="tel"
+                placeholder="Registered 10-digit phone number"
+                value={trackingPhone}
+                onChange={(event) => setTrackingPhone(event.target.value)}
+                pattern="[0-9]{10}"
+                maxLength={10}
+                required
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  border: '1px solid #ddd',
+                  borderRadius: '6px',
+                  minWidth: 0,
+                }}
+              />
+
+              <button
+                className="button button-dark"
+                type="submit"
+                disabled={trackingLoading}
+                style={{
+                  gridColumn: '1 / -1',
+                  justifyContent: 'center',
+                }}
+              >
+                {trackingLoading ? 'Checking order...' : 'Track My Order'}
+              </button>
+            </form>
+
+            {trackingMessage && (
+              <p
+                role="status"
+                style={{
+                  marginTop: '18px',
+                  color: trackedOrder ? '#24633d' : '#a13b32',
+                  fontWeight: 600,
+                }}
+              >
+                {trackingMessage}
+              </p>
+            )}
+
+            {trackedOrder && (
+              <div
+                style={{
+                  background: '#fff',
+                  padding: '25px',
+                  borderRadius: '12px',
+                  marginTop: '20px',
+                  border: '1px solid #e5e0d5',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '12px',
+                    borderBottom: '1px solid #eee',
+                    paddingBottom: '16px',
+                  }}
+                >
+                  <div>
+                    <small style={{ color: '#777' }}>ORDER ID</small>
+                    <h3 style={{ color: '#193b30', overflowWrap: 'anywhere' }}>
+                      {trackedOrder.orderId}
+                    </h3>
+                  </div>
+
+                  <div>
+                    <small style={{ color: '#777' }}>ORDER STATUS</small>
+                    <h3 style={{ color: '#98743b' }}>
+                      {trackedOrder.status}
+                    </h3>
+                  </div>
+                </div>
+
+                <p style={{ margin: '16px 0', color: '#555' }}>
+                  Order date: {formatOrderDate(trackedOrder.orderDate)}
+                </p>
+
+                <h3 style={{ color: '#193b30', marginBottom: '12px' }}>
+                  Ordered Products
+                </h3>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table
+                    style={{
+                      width: '100%',
+                      borderCollapse: 'collapse',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ background: '#f6f3eb' }}>
+                        <th style={{ padding: '12px' }}>Product</th>
+                        <th style={{ padding: '12px' }}>Quantity</th>
+                        <th style={{ padding: '12px' }}>Price</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {(trackedOrder.items || []).map((item, index) => (
+                        <tr key={index}>
+                          <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                            {item.productName}
+                          </td>
+                          <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                            {item.quantity}
+                          </td>
+                          <td style={{ padding: '12px', borderBottom: '1px solid #eee' }}>
+                            {money(item.price)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    marginTop: '20px',
+                    paddingTop: '15px',
+                    borderTop: '1px solid #eee',
+                    fontSize: '18px',
+                    fontWeight: 700,
+                    color: '#193b30',
+                  }}
+                >
+                  <span>Total Amount</span>
+                  <span>{money(trackedOrder.totalAmount)}</span>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
