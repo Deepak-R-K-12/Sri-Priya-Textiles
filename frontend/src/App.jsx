@@ -1,5 +1,6 @@
 
 import { useEffect, useMemo, useState } from 'react'
+import { jsPDF } from 'jspdf'
 import { getProducts, placeOrder } from './api'
 import Admin from './Admin'
 
@@ -121,7 +122,6 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  // Order tracking states
   const [trackingOrderId, setTrackingOrderId] = useState('')
   const [trackingPhone, setTrackingPhone] = useState('')
   const [trackingLoading, setTrackingLoading] = useState(false)
@@ -138,7 +138,6 @@ function App() {
     }
   }
 
-  // Track an order using its ID and registered phone number
   async function trackOrder(event) {
     event.preventDefault()
 
@@ -408,6 +407,221 @@ function App() {
     })
   }
 
+  // PROFESSIONAL PDF INVOICE
+  function downloadInvoice(order) {
+    if (!order || !order.orderId) {
+      alert('Please track a valid order before downloading the invoice.')
+      return
+    }
+
+    const doc = new jsPDF()
+    const pageWidth = 210
+    const margin = 18
+    const green = [25, 59, 48]
+    const gold = [166, 130, 68]
+    const light = [247, 245, 239]
+
+    const formatAmount = (value) =>
+      `INR ${Number(value || 0).toLocaleString('en-IN', {
+        maximumFractionDigits: 2,
+      })}`
+
+    function drawHeader() {
+      doc.setFillColor(...green)
+      doc.rect(0, 0, pageWidth, 48, 'F')
+
+      doc.setFillColor(...gold)
+      doc.rect(0, 48, pageWidth, 2, 'F')
+
+      doc.setTextColor(255, 255, 255)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(22)
+      doc.text('SRI PRIYA TEXTILES', margin, 20)
+
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(9)
+      doc.text('WHOLESALE TEXTILE SUPPLIER', margin, 29)
+      doc.text('MADURAI, TAMIL NADU, INDIA', margin, 36)
+
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(11)
+      doc.text('INVOICE', 192, 21, { align: 'right' })
+
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(8)
+      doc.text('WHOLESALE ORDER', 192, 29, { align: 'right' })
+    }
+
+    function drawTableHeader(y) {
+      doc.setFillColor(...green)
+      doc.roundedRect(margin, y, 174, 12, 2, 2, 'F')
+
+      doc.setTextColor(255, 255, 255)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(9)
+
+      doc.text('PRODUCT DESCRIPTION', 23, y + 8)
+      doc.text('QTY', 126, y + 8, { align: 'right' })
+      doc.text('UNIT PRICE', 157, y + 8, { align: 'right' })
+      doc.text('AMOUNT', 188, y + 8, { align: 'right' })
+    }
+
+    function drawFooter() {
+      const pageHeight = doc.internal.pageSize.getHeight()
+
+      doc.setDrawColor(...gold)
+      doc.line(margin, pageHeight - 22, 192, pageHeight - 22)
+
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(8)
+      doc.setTextColor(110, 110, 110)
+
+      doc.text(
+        'Thank you for choosing Sri Priya Textiles.',
+        pageWidth / 2,
+        pageHeight - 14,
+        { align: 'center' }
+      )
+
+      doc.text(
+        'MADURAI, TAMIL NADU, INDIA',
+        pageWidth / 2,
+        pageHeight - 8,
+        { align: 'center' }
+      )
+    }
+
+    drawHeader()
+
+    // Invoice information
+    doc.setTextColor(...green)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(16)
+    doc.text('Wholesale Order Invoice', margin, 67)
+
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(9)
+    doc.setTextColor(100, 100, 100)
+
+    doc.text('ORDER ID', margin, 81)
+    doc.text('ORDER DATE', 110, 81)
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9)
+    doc.setTextColor(40, 40, 40)
+
+    const orderIdLines = doc.splitTextToSize(
+      String(order.orderId),
+      85
+    )
+
+    doc.text(orderIdLines, margin, 88)
+    doc.text(formatOrderDate(order.orderDate), 110, 88)
+
+    // Status box
+    doc.setFillColor(...light)
+    doc.roundedRect(margin, 101, 174, 13, 2, 2, 'F')
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9)
+    doc.setTextColor(...green)
+
+    doc.text(
+      `ORDER STATUS: ${String(order.status || 'UNKNOWN').toUpperCase()}`,
+      23,
+      109
+    )
+
+    // Product table
+    let y = 123
+    drawTableHeader(y)
+    y += 12
+
+    const items = order.items || []
+
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(9)
+
+    items.forEach((item, index) => {
+      const name = String(item.productName || 'Product')
+      const quantity = Number(item.quantity || 0)
+      const price = Number(item.price || 0)
+      const lineTotal = quantity * price
+
+      const nameLines = doc.splitTextToSize(name, 88)
+      const rowHeight = Math.max(15, nameLines.length * 5 + 8)
+
+      if (y + rowHeight > 260) {
+        drawFooter()
+        doc.addPage()
+        drawHeader()
+        y = 65
+        drawTableHeader(y)
+        y += 12
+      }
+
+      if (index % 2 === 0) {
+        doc.setFillColor(249, 248, 244)
+        doc.rect(margin, y, 174, rowHeight, 'F')
+      }
+
+      doc.setTextColor(45, 45, 45)
+      doc.setFont('helvetica', 'normal')
+      doc.text(nameLines, 23, y + 7)
+
+      doc.text(String(quantity), 126, y + 7, {
+        align: 'right',
+      })
+
+      doc.text(formatAmount(price), 157, y + 7, {
+        align: 'right',
+      })
+
+      doc.setFont('helvetica', 'bold')
+      doc.text(formatAmount(lineTotal), 188, y + 7, {
+        align: 'right',
+      })
+
+      y += rowHeight
+
+      doc.setDrawColor(225, 225, 225)
+      doc.line(margin, y, 192, y)
+    })
+
+    // Grand total
+    if (y + 38 > 260) {
+      drawFooter()
+      doc.addPage()
+      drawHeader()
+      y = 70
+    }
+
+    y += 10
+
+    doc.setDrawColor(...gold)
+    doc.setLineWidth(0.5)
+    doc.line(105, y, 192, y)
+
+    y += 13
+
+    doc.setFillColor(...green)
+    doc.roundedRect(105, y - 7, 87, 19, 2, 2, 'F')
+
+    doc.setTextColor(255, 255, 255)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(10)
+    doc.text('GRAND TOTAL', 111, y + 5)
+
+    doc.setFontSize(11)
+    doc.text(formatAmount(order.totalAmount), 187, y + 5, {
+      align: 'right',
+    })
+
+    drawFooter()
+
+    doc.save(`Sri-Priya-Invoice-${order.orderId}.pdf`)
+  }
+
   function OrderTimeline({ status }) {
     const normalizedStatus = String(status || '').toUpperCase()
 
@@ -643,7 +857,6 @@ function App() {
           </div>
         </section>
 
-        {/* CUSTOMER ORDER TRACKING */}
         <section
           id="tracking"
           style={{
@@ -850,6 +1063,19 @@ function App() {
                   <span>Total Amount</span>
                   <span>{money(trackedOrder.totalAmount)}</span>
                 </div>
+
+                <button
+                  className="button button-dark"
+                  onClick={() => downloadInvoice(trackedOrder)}
+                  type="button"
+                  style={{
+                    width: '100%',
+                    justifyContent: 'center',
+                    marginTop: '22px',
+                  }}
+                >
+                  Download PDF Invoice ↓
+                </button>
               </div>
             )}
           </div>
