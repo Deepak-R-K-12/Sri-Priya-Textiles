@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { jsPDF } from 'jspdf'
 import { getProducts, placeOrder } from './api'
 import Admin from './Admin'
@@ -119,6 +120,9 @@ function App() {
   const [orderConfirmation, setOrderConfirmation] = useState(null)
 
   const [cartOpen, setCartOpen] = useState(false)
+  const [cartNotice, setCartNotice] = useState('')
+  const noticeTimer = useRef(null)
+
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -128,6 +132,26 @@ function App() {
   const [trackingLoading, setTrackingLoading] = useState(false)
   const [trackingMessage, setTrackingMessage] = useState('')
   const [trackedOrder, setTrackedOrder] = useState(null)
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimer.current) {
+        clearTimeout(noticeTimer.current)
+      }
+    }
+  }, [])
+
+  function showCartNotice(message) {
+    setCartNotice(message)
+
+    if (noticeTimer.current) {
+      clearTimeout(noticeTimer.current)
+    }
+
+    noticeTimer.current = setTimeout(() => {
+      setCartNotice('')
+    }, 3000)
+  }
 
   async function refreshProducts() {
     try {
@@ -233,7 +257,9 @@ function App() {
 
   function addToCart(product) {
     if (!isProductAvailable(product)) {
-      setOrderMessage(`${product.name} is currently out of stock or unavailable.`)
+      setOrderMessage(
+        `${product.name} is currently out of stock or unavailable.`
+      )
       return
     }
 
@@ -257,6 +283,10 @@ function App() {
     }))
 
     setOrderMessage('')
+
+    showCartNotice(
+      `${requestedQuantity} ${product.unit || 'piece'}(s) of ${product.name} added to your bag!`
+    )
   }
 
   function changeQuantity(product, amount) {
@@ -406,6 +436,7 @@ function App() {
       setCustomerAddress('')
       setPaymentMethod('COD')
       setOrderMessage('')
+      setCartNotice('')
 
       await refreshProducts()
     } catch (error) {
@@ -553,7 +584,10 @@ function App() {
         doc.setFontSize(9)
         doc.setTextColor(...green)
 
-        const lines = doc.splitTextToSize(String(value || 'Not provided'), width - 8)
+        const lines = doc.splitTextToSize(
+          String(value || 'Not provided'),
+          width - 8
+        )
         doc.text(lines.slice(0, 2), x + 4, y + 13)
       }
 
@@ -955,6 +989,93 @@ function App() {
           Bulk Order <b>{cartCount}</b>
         </button>
       </header>
+
+      {/* Bottom-right add-to-bag popup */}
+      {cartNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: '25px',
+            right: '25px',
+            zIndex: 9999,
+            background: '#193b30',
+            color: '#fff',
+            padding: '16px 18px',
+            borderRadius: '10px',
+            boxShadow: '0 8px 30px rgba(0,0,0,0.25)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            width: 'max-content',
+            maxWidth: 'calc(100vw - 30px)',
+            animation: 'spPopupIn 0.3s ease-out',
+          }}
+        >
+          <span
+            style={{
+              width: '30px',
+              height: '30px',
+              minWidth: '30px',
+              borderRadius: '50%',
+              background: '#c5a46d',
+              color: '#193b30',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '18px',
+              fontWeight: 800,
+            }}
+          >
+            ✓
+          </span>
+
+          <span style={{ fontWeight: 600, fontSize: '14px', flex: 1 }}>
+            {cartNotice}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (noticeTimer.current) clearTimeout(noticeTimer.current)
+              setCartNotice('')
+              setCartOpen(true)
+            }}
+            style={{
+              background: '#c5a46d',
+              color: '#193b30',
+              border: 'none',
+              padding: '9px 13px',
+              borderRadius: '6px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            View Bag
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (noticeTimer.current) clearTimeout(noticeTimer.current)
+              setCartNotice('')
+            }}
+            aria-label="Close notification"
+            style={{
+              background: 'transparent',
+              color: '#fff',
+              border: 'none',
+              fontSize: '21px',
+              cursor: 'pointer',
+              padding: '0 2px',
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <main>
         <section className="hero" id="home">
@@ -1724,7 +1845,6 @@ function App() {
                     required
                   />
 
-                  {/* PAYMENT METHOD SELECTOR */}
                   <div
                     style={{
                       margin: '12px 0',
@@ -1861,6 +1981,27 @@ function App() {
           <b>WA</b>
         </a>
       )}
+
+      <style>{`
+        @keyframes spPopupIn {
+          from {
+            opacity: 0;
+            transform: translateY(15px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+
+        @media (max-width: 480px) {
+          .site-shell > [role="status"] {
+            right: 12px !important;
+            bottom: 12px !important;
+            max-width: calc(100vw - 24px) !important;
+          }
+        }
+      `}</style>
     </div>
   )
 }
