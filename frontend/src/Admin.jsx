@@ -257,6 +257,26 @@ const styles = `
 .admin-table strong {
   color: #173c30;
 }
+.admin-order-id {
+  font-size: 11px;
+  font-weight: 700;
+  color: #173c30;
+  overflow-wrap: anywhere;
+  min-width: 170px;
+}
+.admin-copy-id {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border: 1px solid #e2ded4;
+  background: #f8f6f0;
+  color: #536157;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 10px;
+}
+.admin-copy-id:hover {
+  background: #e9e5d9;
+}
 .admin-btn {
   border: 0;
   padding: 10px 14px;
@@ -546,6 +566,15 @@ function Admin() {
     setForm(emptyProduct)
   }
 
+  const copyOrderId = async orderId => {
+    try {
+      await navigator.clipboard.writeText(String(orderId))
+      setMessage('Full Order ID copied successfully.')
+    } catch {
+      setError('Unable to copy Order ID. Please select and copy it manually.')
+    }
+  }
+
   const startEdit = product => {
     setEditing(getId(product))
     setForm({
@@ -590,7 +619,6 @@ function Admin() {
 
     try {
       const payload = getProductPayload()
-      //delete payload.stockQuantity
 
       await axios.put(`${API}/products/${editing}`, payload, { headers })
 
@@ -688,6 +716,21 @@ function Admin() {
   }
 
   const pendingOrders = orders.filter(order => order.status === 'PENDING').length
+
+  const renderOrderId = orderId => (
+    <div>
+      <div className="admin-order-id">{String(orderId || '-')}</div>
+      {orderId && (
+        <button
+          type="button"
+          className="admin-copy-id"
+          onClick={() => copyOrderId(orderId)}
+        >
+          Copy ID
+        </button>
+      )}
+    </div>
+  )
 
   const renderProductForm = () => (
     <div className="admin-panel">
@@ -874,8 +917,8 @@ function Admin() {
               <tbody>
                 {orders.slice(0, 5).map(order => (
                   <tr key={getId(order)}>
-                    <td><strong>{String(getId(order)).slice(-8)}</strong></td>
-                    <td>{order.customerName || 'Customer'}</td>
+                    <td>{renderOrderId(getId(order))}</td>
+                    <td><strong>{order.customerName || 'Customer'}</strong></td>
                     <td>{order.customerPhone || '-'}</td>
                     <td>{money(order.totalAmount ?? order.total)}</td>
                     <td>
@@ -1000,7 +1043,7 @@ function Admin() {
 
                 return (
                   <tr key={orderId}>
-                    <td><strong>{String(orderId).slice(-8)}</strong></td>
+                    <td>{renderOrderId(orderId)}</td>
                     <td>
                       <strong>{order.customerName || 'Customer'}</strong>
                       <div style={{ color: '#858a82', marginTop: 5 }}>
