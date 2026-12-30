@@ -13,8 +13,6 @@ const categories = [
   'Nighties',
 ]
 
-const statuses = ['PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED']
-
 const emptyProduct = {
   name: '',
   category: '',
@@ -34,6 +32,19 @@ const money = value =>
   `₹${Number(value || 0).toLocaleString('en-IN')}`
 
 const getId = item => item?.id ?? item?._id
+
+// Always convert backend errors into text before displaying them.
+const getErrorMessage = (err, fallback) => {
+  const data = err.response?.data
+
+  if (typeof data === 'string') return data
+
+  return (
+    data?.message ||
+    data?.error ||
+    `${fallback} (HTTP ${err.response?.status || 'Network error'})`
+  )
+}
 
 const styles = `
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap');
@@ -304,6 +315,15 @@ const styles = `
   background: #f0eee7;
   color: #394b40;
 }
+.admin-btn-paid {
+  background: #28613c;
+  color: white;
+  margin-top: 8px;
+  white-space: nowrap;
+}
+.admin-btn-paid:hover {
+  background: #194a2b;
+}
 .admin-btn:disabled {
   opacity: .5;
   cursor: not-allowed;
@@ -512,6 +532,7 @@ function Admin() {
   const [showAddForm, setShowAddForm] = useState(false)
   const [statusChanges, setStatusChanges] = useState({})
   const [savingOrder, setSavingOrder] = useState(null)
+  const [savingPayment, setSavingPayment] = useState(null)
   const [deletingProduct, setDeletingProduct] = useState(null)
 
   const headers = {
@@ -538,7 +559,7 @@ function Admin() {
       setProducts(Array.isArray(productsResponse.data) ? productsResponse.data : [])
       setStatusChanges({})
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to load dashboard data.')
+      setError(getErrorMessage(err, 'Unable to load dashboard data.'))
     } finally {
       setLoading(false)
     }
@@ -563,7 +584,7 @@ function Admin() {
       await loadData(authToken)
       setPage('dashboard')
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Login failed.')
+      setError(getErrorMessage(err, 'Login failed.'))
     } finally {
       setLoading(false)
     }
@@ -642,7 +663,7 @@ function Admin() {
       setForm(emptyProduct)
       await loadData()
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to update product.')
+      setError(getErrorMessage(err, 'Unable to update product.'))
     }
   }
 
@@ -670,7 +691,7 @@ function Admin() {
       setForm(emptyProduct)
       await loadData()
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to add product.')
+      setError(getErrorMessage(err, 'Unable to add product.'))
     }
   }
 
@@ -686,7 +707,7 @@ function Admin() {
       setMessage('Product deleted successfully.')
       await loadData()
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to delete product.')
+      setError(getErrorMessage(err, 'Unable to delete product.'))
     } finally {
       setDeletingProduct(null)
     }
@@ -732,13 +753,51 @@ function Admin() {
 
       await loadData()
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        err.response?.data ||
-        'Unable to update order status.'
-      )
+      setError(getErrorMessage(err, 'Unable to update order status.'))
     } finally {
       setSavingOrder(null)
+    }
+  }
+
+  // Mark payment as PAID only after verifying actual payment receipt.
+  const markPaymentAsPaid = async order => {
+    const orderId = getId(order)
+
+    if (!orderId) {
+      setError('Order ID is missing.')
+      return
+    }
+
+    if (order.paymentStatus === 'PAID') return
+
+    if (order.status === 'CANCELLED') {
+      setError('Payment cannot be marked as paid for a cancelled order.')
+      return
+    }
+
+    if (!window.confirm(
+      `Have you received and verified ${money(order.totalAmount ?? order.total)} for this order?`
+    )) {
+      return
+    }
+
+    setSavingPayment(orderId)
+    setError('')
+    setMessage('')
+
+    try {
+      await axios.patch(
+        `${API}/orders/${orderId}/payment`,
+        { paymentStatus: 'PAID' },
+        { headers },
+      )
+
+      setMessage(`Payment marked as PAID for order ${orderId}.`)
+      await loadData()
+    } catch (err) {
+      setError(getErrorMessage(err, 'Unable to update payment status.'))
+    } finally {
+      setSavingPayment(null)
     }
   }
 
@@ -1106,8 +1165,7 @@ function Admin() {
               {orders.map(order => {
                 const orderId = getId(order)
                 const orderStatus = order.status || 'PENDING'
-                const currentStatus =
-                  statusChanges[orderId] || orderStatus
+                const currentStatus = statusChanges[orderId] || orderStatus
 
                 const allowedStatuses =
                   orderStatus === 'PENDING'
@@ -1178,6 +1236,21 @@ function Admin() {
                       <span className={`admin-pill ${paymentStatus}`}>
                         {paymentStatus}
                       </span>
+
+                      {paymentStatus !== 'PAID' && orderStatus !== 'CANCELLED' && (
+                        <div>
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn-paid"
+                            disabled={savingPayment === orderId}
+                            onClick={() => markPaymentAsPaid(order)}
+                          >
+                            {savingPayment === orderId
+                              ? 'Updating...'
+                              : '✓ Mark as PAID'}
+                          </button>
+                        </div>
+                      )}
                     </td>
 
                     <td>
