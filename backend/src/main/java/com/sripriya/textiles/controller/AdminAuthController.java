@@ -3,7 +3,11 @@ package com.sripriya.textiles.controller;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -28,6 +32,13 @@ public class AdminAuthController {
     private static final long LOCK_DURATION_MINUTES = 15;
     private static final String ADMIN_LOCK_ID = "admin";
 
+    private static final int MAX_LOGIN_REQUESTS = 10;
+    private static final Duration RATE_LIMIT_WINDOW = Duration.ofMinutes(1);
+    private static final int MAX_TRACKED_IPS = 5000;
+
+    private final Map<String, LoginRateLimit> rateLimitBuckets =
+            new LinkedHashMap<>(16, 0.75f, true);
+
     @Value("${app.admin.username}")
     private String adminUsername;
 
@@ -50,9 +61,33 @@ public class AdminAuthController {
 
     @PostMapping("/login")
     public synchronized ResponseEntity<?> login(
-            @RequestBody(required = false) AdminLoginRequest request) {
+            @RequestBody(required = false) AdminLoginRequest request,
+            HttpServletRequest httpRequest) {
 
         Instant now = Instant.now();
+
+        // Apply per-client-IP request rate limit.
+        String clientIp = getClientIp(httpRequest);
+
+        if (isRateLimited(clientIp, now)) {
+
+            LoginRateLimit bucket = rateLimitBuckets.get(clientIp);
+
+            long retryAfter = Math.max(
+                    1,
+                    Duration.between(
+                            now,
+                            bucket.windowStartedAt.plus(RATE_LIMIT_WINDOW)
+                    ).toSeconds() + 1
+            );
+
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header("Retry-After", String.valueOf(retryAfter))
+                    .body(Map.of(
+                            "message",
+                            "Too many login requests. Please try again later."
+                    ));
+        }
 
         AdminLoginAttempt attempt = attemptRepository
                 .findById(ADMIN_LOCK_ID)
@@ -146,5 +181,69 @@ public class AdminAuthController {
                         "ADMIN"
                 )
         );
+    }
+
+    private String getClientIp(HttpServletRequest request) {
+
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+
+        if (forwardedFor != null && !forwardedFor.isBlank()) {
+            return forwardedFor.split(",")[0].trim();
+        }
+
+        return request.getRemoteAddr();
+    }
+
+    private boolean isRateLimited(String clientIp, Instant now) {
+
+        // Remove expired entries to keep memory usage under control.
+        rateLimitBuckets.entrySet().removeIf(entry ->
+                entry.getValue().windowStartedAt
+                        .plus(RATE_LIMIT_WINDOW.multipliedBy(2))
+                        .isBefore(now)
+        );
+
+        LoginRateLimit bucket = rateLimitBuckets.get(clientIp);
+
+        if (bucket == null) {
+            bucket = new LoginRateLimit(now);
+            rateLimitBuckets.put(clientIp, bucket);
+        }
+
+        // Start a new one-minute window when the old one expires.
+        if (!now.isBefore(bucket.windowStartedAt.plus(RATE_LIMIT_WINDOW))) {
+            bucket.windowStartedAt = now;
+            bucket.requestCount = 0;
+        }
+
+        if (bucket.requestCount >= MAX_LOGIN_REQUESTS) {
+            return true;
+        }
+
+        bucket.requestCount++;
+
+        // Keep the number of tracked IP addresses bounded.
+        while (rateLimitBuckets.size() > MAX_TRACKED_IPS) {
+            Iterator<String> iterator =
+                    rateLimitBuckets.keySet().iterator();
+
+            if (iterator.hasNext()) {
+                iterator.next();
+                iterator.remove();
+            }
+        }
+
+        return false;
+    }
+
+    private static class LoginRateLimit {
+
+        private Instant windowStartedAt;
+        private int requestCount;
+
+        private LoginRateLimit(Instant windowStartedAt) {
+            this.windowStartedAt = windowStartedAt;
+            this.requestCount = 0;
+        }
     }
 }
