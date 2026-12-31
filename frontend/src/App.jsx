@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { jsPDF } from 'jspdf'
 import { getProducts, placeOrder } from './api'
@@ -469,8 +468,7 @@ function App() {
       timeStyle: 'short',
     })
   }
-
-  function downloadInvoice(order) {
+    function downloadInvoice(order) {
     if (!order || !order.orderId) {
       alert('Please track a valid order before downloading the invoice.')
       return
@@ -957,8 +955,7 @@ function App() {
       </div>
     )
   }
-
-  return (
+    return (
     <div className="site-shell">
       <div className="announcement">
         WHOLESALE TEXTILE SUPPLIER · MADURAI, TAMIL NADU
@@ -1662,7 +1659,7 @@ function App() {
         </section>
       </main>
 
-      {/* Footer - Admin Login link removed */}
+      {/* Updated Contact Footer */}
       <footer id="contact">
         <div className="footer-main">
           <div>
@@ -1672,18 +1669,58 @@ function App() {
                 SRI PRIYA <small>TEXTILES</small>
               </span>
             </a>
-            <p>Wholesale textile collections for shops and bulk buyers.</p>
+
+            <p>
+              Wholesale textile collections for shops, retailers,
+              institutions and bulk buyers.
+            </p>
           </div>
 
           <div>
-            <p className="footer-label">FIND US</p>
-            <p>Madurai, Tamil Nadu, India</p>
+            <p className="footer-label">SHOP ADDRESS</p>
+            <p>
+              15B, Ten Pillar Lane,
+              <br />
+              Villkathoon,
+              <br />
+              Madurai - 1,
+              <br />
+              Tamil Nadu, India.
+            </p>
           </div>
 
           <div>
             <p className="footer-label">GET IN TOUCH</p>
-            <p>Phone and WhatsApp details to be added</p>
-            <p>Email details to be added</p>
+
+            <p>
+              Phone:{' '}
+              <a href="tel:+919159160468">
+                +91 91591 60468
+              </a>
+            </p>
+
+            <p>
+              WhatsApp:{' '}
+              <a
+                href="https://wa.me/919159160468"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Chat with us
+              </a>
+            </p>
+
+            <p>
+              Email:{' '}
+              <a href="mailto:sripriyatextiles111@gmail.com">
+                sripriyatextiles111@gmail.com
+              </a>
+            </p>
+          </div>
+
+          <div>
+            <p className="footer-label">WORKING HOURS</p>
+            <p>10:00 AM – 10:00 PM</p>
           </div>
         </div>
 
@@ -1692,8 +1729,7 @@ function App() {
           <span>Made with care in Madurai</span>
         </div>
       </footer>
-
-      {cartOpen && (
+            {cartOpen && (
         <div
           className="drawer-backdrop"
           onClick={() => setCartOpen(false)}
