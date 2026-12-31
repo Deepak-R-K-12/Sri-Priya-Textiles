@@ -1,6 +1,7 @@
 
 package com.sripriya.textiles.security;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -38,35 +39,42 @@ public class SecurityConfig {
     public org.springframework.security.core.userdetails.UserDetailsService userDetailsService() {
         return username -> {
             throw new org.springframework.security.core.userdetails.UsernameNotFoundException(
-                "JWT authentication is used"
+                    "JWT authentication is used"
             );
         };
     }
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
+
         CorsConfiguration config = new CorsConfiguration();
 
-        config.setAllowedOrigins(List.of(
-            "http://localhost:5173",
-            "http://localhost:5174",
-            "http://localhost:3000",
-            frontendOrigin
-        ));
+        List<String> allowedOrigins = new ArrayList<>();
+        allowedOrigins.add(frontendOrigin);
+
+        // Allow local development only when the configured frontend is localhost.
+        if (frontendOrigin.startsWith("http://localhost:")) {
+            allowedOrigins.add("http://localhost:5173");
+            allowedOrigins.add("http://localhost:5174");
+            allowedOrigins.add("http://localhost:3000");
+        }
+
+        config.setAllowedOrigins(allowedOrigins);
 
         config.setAllowedMethods(List.of(
-            "GET", "POST", "PUT", "PATCH",
-            "DELETE", "OPTIONS"
+                "GET", "POST", "PUT", "PATCH",
+                "DELETE", "OPTIONS"
         ));
 
         config.setAllowedHeaders(List.of(
-            "Authorization", "Content-Type"
+                "Authorization",
+                "Content-Type"
         ));
 
         config.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source =
-            new UrlBasedCorsConfigurationSource();
+                new UrlBasedCorsConfigurationSource();
 
         source.registerCorsConfiguration("/**", config);
 
@@ -79,51 +87,53 @@ public class SecurityConfig {
 
         http
             .cors(cors -> cors.configurationSource(
-                corsConfigurationSource()
+                    corsConfigurationSource()
             ))
             .csrf(csrf -> csrf.disable())
             .httpBasic(basic -> basic.disable())
             .formLogin(form -> form.disable())
             .sessionManagement(session ->
-                session.sessionCreationPolicy(
-                    SessionCreationPolicy.STATELESS
-                )
+                    session.sessionCreationPolicy(
+                            SessionCreationPolicy.STATELESS
+                    )
             )
             .authorizeHttpRequests(auth -> auth
+
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+
                 .requestMatchers("/", "/error").permitAll()
+
                 .requestMatchers(
-    "/swagger-ui.html",
-    "/swagger-ui/**",
-    "/v3/api-docs/**"
-).permitAll()
+                        "/swagger-ui.html",
+                        "/swagger-ui/**",
+                        "/v3/api-docs/**"
+                ).permitAll()
+
                 .requestMatchers("/api/health").permitAll()
+
                 .requestMatchers("/api/admin/login").permitAll()
 
                 .requestMatchers(
-                    HttpMethod.GET,
-                    "/api/products",
-                    "/api/products/**"
+                        HttpMethod.GET,
+                        "/api/products",
+                        "/api/products/**"
                 ).permitAll()
 
-                // Customers can place orders.
                 .requestMatchers(
-                    HttpMethod.POST,
-                    "/api/orders"
+                        HttpMethod.POST,
+                        "/api/orders"
                 ).permitAll()
 
-                // Customers can track orders using ID and phone.
                 .requestMatchers(
-                    HttpMethod.POST,
-                    "/api/orders/track"
+                        HttpMethod.POST,
+                        "/api/orders/track"
                 ).permitAll()
 
-                // All remaining endpoints require ADMIN.
                 .anyRequest().hasRole("ADMIN")
             )
             .addFilterBefore(
-                jwtFilter,
-                UsernamePasswordAuthenticationFilter.class
+                    jwtFilter,
+                    UsernamePasswordAuthenticationFilter.class
             );
 
         return http.build();
