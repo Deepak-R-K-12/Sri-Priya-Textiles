@@ -1,4 +1,3 @@
-
 package com.sripriya.textiles.security;
 
 import java.io.IOException;
@@ -20,12 +19,16 @@ import jakarta.servlet.http.HttpServletResponse;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final TokenRevocationService revocationService;
 
     @Value("${app.admin.username}")
     private String adminUsername;
 
-    public JwtAuthenticationFilter(JwtService jwtService) {
+    public JwtAuthenticationFilter(
+            JwtService jwtService,
+            TokenRevocationService revocationService) {
         this.jwtService = jwtService;
+        this.revocationService = revocationService;
     }
 
     @Override
@@ -42,22 +45,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             try {
                 String username = jwtService.extractUsername(token);
+                String tokenId = jwtService.extractTokenId(token);
 
                 if (adminUsername.equals(username)
                         && jwtService.isTokenValid(token, username)
+                        && !revocationService.isRevoked(tokenId)
                         && SecurityContextHolder.getContext()
                                 .getAuthentication() == null) {
 
                     var authentication =
-                        new UsernamePasswordAuthenticationToken(
-                            username,
-                            null,
-                            List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
-                        );
+                            new UsernamePasswordAuthenticationToken(
+                                    username,
+                                    null,
+                                    List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
+                            );
 
                     SecurityContextHolder.getContext()
-                        .setAuthentication(authentication);
+                            .setAuthentication(authentication);
                 }
+
             } catch (Exception exception) {
                 SecurityContextHolder.clearContext();
             }
